@@ -24,18 +24,27 @@ android {
         applicationId "com.srtech.messwise"
         minSdk 24
         targetSdk 36
-        versionCode 10
-        versionName "2.0"
+        // First release of the Compose app. Raise versionCode for every APK you publish, and
+        // raise APP_LATEST_VERSION_CODE on the backend so installed apps offer the update.
+        versionCode 1
+        versionName "1.0"
 
-        // Emulator default reaches the backend on the host machine.
-        buildConfigField "String", "API_BASE_URL", configValue("API_BASE_URL", "http://10.0.2.2:3000/api/v1")
-        buildConfigField "String", "GOOGLE_WEB_CLIENT_ID", configValue("GOOGLE_WEB_CLIENT_ID", "")
+        // The Web client ID is public (it is also in the web app's bundle).
+        buildConfigField "String", "GOOGLE_WEB_CLIENT_ID",
+                configValue("GOOGLE_WEB_CLIENT_ID", "145015404513-9l27vvhc8vb0l46nqoligrk3ktgg03qa.apps.googleusercontent.com")
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            // Emulator default reaches the backend on the host machine. Override with API_BASE_URL.
+            buildConfigField "String", "API_BASE_URL", configValue("API_BASE_URL", "http://10.0.2.2:3000/api/v1")
+        }
         release {
+            // Release builds always talk to production unless API_BASE_URL_RELEASE says otherwise.
+            buildConfigField "String", "API_BASE_URL",
+                    configValue("API_BASE_URL_RELEASE", "https://messwise-backend.onrender.com/api/v1")
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

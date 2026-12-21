@@ -525,9 +525,17 @@ fun MessDialog(
     title: String,
     onClose: () -> Unit,
     maxWidth: Dp = 416.dp,
+    dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
@@ -541,7 +549,7 @@ fun MessDialog(
             ) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = ts(20f, 700), modifier = Modifier.weight(1f))
-                    IconCircleButton(Lucide.X, onClose)
+                    if (dismissible) IconCircleButton(Lucide.X, onClose)
                 }
                 content()
             }

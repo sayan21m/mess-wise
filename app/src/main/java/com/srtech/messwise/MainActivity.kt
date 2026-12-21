@@ -23,6 +23,7 @@ import com.srtech.messwise.ui.home.MessesScreen
 import com.srtech.messwise.ui.mess.MessScreen
 import com.srtech.messwise.ui.theme.C
 import com.srtech.messwise.ui.theme.MessWiseTheme
+import com.srtech.messwise.ui.update.UpdatePrompt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,5 +62,6 @@ private fun AppRoot() {
             Route.Messes -> MessesScreen(app)
             is Route.MessPage -> MessScreen(app, route.messId, route.section)
         }
+        UpdatePrompt(app)
     }
 }

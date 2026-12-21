@@ -247,6 +247,12 @@ class Api(private val session: SessionStore, private val onSessionEnded: () -> U
     suspend fun monthlySummary(messId: String, month: String): MonthlySummary =
         MonthlySummary.from(request("GET", "/mess/$messId/summary", query = mapOf("month" to month)).obj("data") ?: JSONObject())
 
+    // --- App updates ---
+
+    /** Public: which app versions exist, and where the latest APK is. */
+    suspend fun appVersion(): JSONObject =
+        request("GET", "/app/version", authenticated = false).obj("data") ?: JSONObject()
+
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
 
