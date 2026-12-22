@@ -11,9 +11,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,71 +27,99 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.srtech.messwise.ui.icons.LIcon
 import com.srtech.messwise.ui.icons.Lucide
 import com.srtech.messwise.ui.theme.C
 import com.srtech.messwise.ui.theme.Dim
 import com.srtech.messwise.ui.theme.Tone
 import com.srtech.messwise.ui.theme.ts
+import com.srtech.messwise.util.monthLabel
+import com.srtech.messwise.util.shiftMonth
 
 val ControlShape = RoundedCornerShape(Dim.radiusControl)
 val PanelShape = RoundedCornerShape(Dim.radiusPanel)
 val Pill = RoundedCornerShape(999.dp)
 
-/** Clickable without the Material ripple, like a plain web button. */
-fun Modifier.tap(enabled: Boolean = true, onClick: () -> Unit): Modifier = composedTap(enabled, onClick)
-
-@Suppress("ModifierFactoryUnreferencedReceiver")
-private fun Modifier.composedTap(enabled: Boolean, onClick: () -> Unit): Modifier =
+/** Clickable without the ripple, for decorative tap targets. */
+fun Modifier.tap(enabled: Boolean = true, onClick: () -> Unit): Modifier =
     this.then(Modifier.clickable(enabled = enabled, interactionSource = null, indication = null, onClick = onClick))
 
+/** A soft card shadow in light mode; dark surfaces rely on their border instead. */
 fun Modifier.panelShadow(shape: Shape = PanelShape): Modifier =
-    shadow(3.dp, shape, ambientColor = Color(0x331B432E), spotColor = Color(0x331B432E))
+    if (C.isDark) this else shadow(2.dp, shape, ambientColor = Color(0x2E1B432E), spotColor = Color(0x2E1B432E))
 
-/** .mess-card */
+// --- Cards and sections ---
+
 @Composable
 fun MessCard(
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(24.dp),
+    padding: PaddingValues = PaddingValues(16.dp),
     background: Brush? = null,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -99,47 +129,158 @@ fun MessCard(
             .clip(PanelShape)
             .then(if (background != null) Modifier.background(background) else Modifier.background(C.surface))
             .border(1.dp, C.line, PanelShape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
         content = content,
     )
 }
 
-/** .mess-card-title: icon + h2, optional trailing chip. */
+/** Icon + title row at the top of a card, with an optional trailing element. */
 @Composable
 fun CardTitle(
     icon: Lucide?,
     title: String,
     modifier: Modifier = Modifier,
-    iconTint: Color = C.ink,
-    bottom: Dp = 16.dp,
+    subtitle: String? = null,
+    bottom: Dp = 12.dp,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
         modifier.fillMaxWidth().padding(bottom = bottom),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (icon != null) LIcon(icon, 22.dp, iconTint)
-        Text(title, style = ts(18f, 700), modifier = Modifier.weight(1f, fill = trailing == null))
-        if (trailing != null) {
-            Spacer(Modifier.weight(0.001f))
-            trailing()
+        if (icon != null) LIcon(icon, 20.dp, C.brand)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = ts(16f, 700), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = ts(12f, 400, C.muted))
         }
+        trailing?.invoke(this)
     }
 }
 
-/** .mess-chip */
+/** A section heading between cards, with an optional text action such as "See all". */
 @Composable
-fun Chip(text: String, color: Color = C.secondary, background: Color = C.soft) {
-    Text(
-        text,
-        style = ts(12f, 600, color),
-        maxLines = 1,
-        modifier = Modifier.clip(Pill).background(background).padding(horizontal = 12.dp, vertical = 5.dp),
-    )
+fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = ts(16f, 700), modifier = Modifier.weight(1f))
+        if (action != null && onAction != null) TextAction(action, onAction)
+    }
 }
 
-/** .tx-pill */
+@Composable
+fun TextAction(text: String, onClick: () -> Unit, color: Color = C.brandDark, icon: Lucide? = null) {
+    Row(
+        Modifier
+            .heightIn(min = 40.dp)
+            .clip(Pill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (icon != null) LIcon(icon, 16.dp, color)
+        Text(text, style = ts(14f, 600, color))
+    }
+}
+
+/** A row inside a list card: leading visual, two lines of text, and trailing content. */
+@Composable
+fun ListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    titleMaxLines: Int = 1,
+    subtitleMaxLines: Int = 1,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        leading?.invoke()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (titleContent != null) titleContent()
+            else Text(title, style = ts(15f, 600), maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrEmpty()) {
+                Text(subtitle, style = ts(13f, 400, C.secondary), maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+fun RowDivider(start: Dp = 16.dp) {
+    Box(Modifier.padding(start = start).fillMaxWidth().height(1.dp).background(C.line))
+}
+
+/** A rounded square icon tinted with a tone, used as a list or tile leading visual. */
+@Composable
+fun ToneIcon(icon: Lucide, tone: Tone, size: Dp = 40.dp, iconSize: Dp = 20.dp, shape: Shape = ControlShape) {
+    Box(Modifier.size(size).clip(shape).background(tone.bg), contentAlignment = Alignment.Center) {
+        LIcon(icon, iconSize, tone.fg)
+    }
+}
+
+/** A compact metric tile; lay two side by side with [TileRow]. */
+@Composable
+fun StatTile(
+    icon: Lucide,
+    tone: Tone,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = C.ink,
+    hint: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    MessCard(modifier, padding = PaddingValues(14.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToneIcon(icon, tone, 32.dp, 17.dp, RoundedCornerShape(10.dp))
+            Text(label, style = ts(12f, 600, C.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        Text(
+            value,
+            style = ts(20f, 700, valueColor, lineHeight = 1.2f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        if (hint != null) Text(hint, style = ts(12f, 400, C.muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+@Composable
+fun TileRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dim.gap), content = content)
+}
+
+/** A small rounded label. */
+@Composable
+fun Chip(text: String, color: Color = C.secondary, background: Color = C.soft, icon: Lucide? = null) {
+    Row(
+        Modifier.clip(Pill).background(background).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) LIcon(icon, 13.dp, color)
+        Text(text, style = ts(12f, 600, color), maxLines = 1)
+    }
+}
+
+/** A trend pill: green when [up] is true, red when false, neutral when null. */
 @Composable
 fun TxPill(text: String, up: Boolean? = null, icon: Lucide? = null, modifier: Modifier = Modifier) {
     val (fg, bg) = when (up) {
@@ -153,23 +294,28 @@ fun TxPill(text: String, up: Boolean? = null, icon: Lucide? = null, modifier: Mo
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (icon != null) LIcon(icon, 12.dp, fg)
-        Text(text, style = ts(11f, 600, fg))
+        Text(text, style = ts(11f, 600, fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** .mess-alert */
+/** Inline error (or success) message. */
 @Composable
 fun Alert(text: String, success: Boolean = false, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = ts(13f, 400, if (success) C.brandDark else C.danger, lineHeight = 1.45f),
-        modifier = modifier
+    val fg = if (success) C.brandDark else C.danger
+    Row(
+        modifier
             .fillMaxWidth()
             .clip(ControlShape)
             .background(if (success) C.brandSoft else C.dangerSoft)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        LIcon(if (success) Lucide.CircleCheck else Lucide.CircleAlert, 18.dp, fg, Modifier.padding(top = 1.dp))
+        Text(text, style = ts(13f, 400, fg, lineHeight = 1.45f))
+    }
 }
+
+// --- Progress ---
 
 @Composable
 fun Spinner(size: Dp = 20.dp, track: Color = C.brandSoft, color: Color = C.brand, stroke: Dp = 3.dp) {
@@ -195,18 +341,20 @@ fun SpinningIcon(icon: Lucide = Lucide.LoaderCircle, size: Dp = 18.dp, tint: Col
     LIcon(icon, size, tint, Modifier.rotate(angle))
 }
 
-/** .mess-loading */
 @Composable
 fun Loading(text: String, modifier: Modifier = Modifier) {
-    Row(modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+    ) {
         Spinner()
-        Text(text, style = ts(15f, 400, C.secondary))
+        Text(text, style = ts(14f, 400, C.secondary))
     }
 }
 
-/** .mess-progress / .tx-bar */
 @Composable
-fun ProgressBar(fraction: Float, height: Dp = 10.dp, track: Color = C.line, fill: Color = C.brand, modifier: Modifier = Modifier) {
+fun ProgressBar(fraction: Float, height: Dp = 8.dp, track: Color = C.line, fill: Color = C.brand, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(height).clip(Pill).background(track)) {
         Box(
             Modifier
@@ -218,27 +366,25 @@ fun ProgressBar(fraction: Float, height: Dp = 10.dp, track: Color = C.line, fill
     }
 }
 
-/** .mess-empty */
 @Composable
-fun EmptyState(icon: Lucide, title: String, text: String, note: String? = null, action: (@Composable () -> Unit)? = null) {
+fun EmptyState(icon: Lucide, title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(80.dp).clip(CircleShape).background(C.brandSoft), contentAlignment = Alignment.Center) {
-            LIcon(icon, 36.dp, C.brand)
+        Box(Modifier.size(64.dp).clip(CircleShape).background(C.brandSoft), contentAlignment = Alignment.Center) {
+            LIcon(icon, 28.dp, C.brand)
         }
-        Text(title, style = ts(20f, 700), textAlign = TextAlign.Center)
-        Text(text, style = ts(15f, 400, C.secondary, lineHeight = 1.6f), textAlign = TextAlign.Center)
-        if (note != null) Text(note, style = ts(15f, 600, C.brandDark, lineHeight = 1.6f), textAlign = TextAlign.Center)
-        action?.invoke()
+        Text(title, style = ts(17f, 700), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+        Text(text, style = ts(14f, 400, C.secondary, lineHeight = 1.5f), textAlign = TextAlign.Center)
+        if (action != null) Box(Modifier.padding(top = 8.dp)) { action() }
     }
 }
 
 // --- Buttons ---
 
-enum class ButtonKind { Primary, Secondary, Danger, BrandDark, SoftBrand }
+enum class ButtonKind { Primary, Secondary, Danger, BrandDark, SoftBrand, Text }
 
 @Composable
 fun MessButton(
@@ -251,22 +397,23 @@ fun MessButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     height: Dp = Dim.control,
-    horizontalPadding: Dp = 24.dp,
-    fontSize: Float = 14f,
+    horizontalPadding: Dp = 20.dp,
+    fontSize: Float = 15f,
 ) {
+    val dangerFill = if (C.isDark) Color(0xFFB54545) else C.danger
     val (baseFg, baseBg, baseBorder) = when (kind) {
-        ButtonKind.Primary -> Triple(Color.White, C.brand, null)
-        ButtonKind.Secondary -> Triple(C.ink, C.surface, C.line)
-        ButtonKind.Danger -> Triple(Color.White, C.danger, null)
-        ButtonKind.BrandDark -> Triple(Color.White, C.brandDark, C.brandDark)
-        ButtonKind.SoftBrand -> Triple(C.brandDark, C.brandSoft, Color(0xFFB9DEC9))
+        ButtonKind.Primary -> Triple(C.onFill, C.fillAccent, null)
+        ButtonKind.BrandDark -> Triple(C.onFill, C.fill, null)
+        ButtonKind.Secondary -> Triple(C.ink, C.surface, C.outline.copy(alpha = 0.6f))
+        ButtonKind.Danger -> Triple(Color.White, dangerFill, null)
+        ButtonKind.SoftBrand -> Triple(C.brandDark, C.brandSoft, null)
+        ButtonKind.Text -> Triple(C.brandDark, Color.Transparent, null)
     }
-    // opacity: 0.6 when disabled, applied to the colours rather than through a layer.
-    fun faded(color: Color) = if (enabled) color else color.copy(alpha = 0.6f).compositeOver(C.canvas)
-    val bg = faded(baseBg)
-    val fg = if (enabled) baseFg else baseFg.copy(alpha = 0.6f).compositeOver(bg)
-    val border = baseBorder?.let(::faded)
     val active = enabled && !loading
+    fun faded(color: Color) = if (enabled || color.alpha == 0f) color else color.copy(alpha = 0.5f).compositeOver(C.canvas)
+    val bg = faded(baseBg)
+    val fg = if (enabled) baseFg else baseFg.copy(alpha = 0.55f)
+    val border = baseBorder?.let(::faded)
     Row(
         modifier
             .heightIn(min = height)
@@ -274,41 +421,50 @@ fun MessButton(
             .background(bg)
             .then(if (border != null) Modifier.border(1.dp, border, ControlShape) else Modifier)
             .clickable(enabled = active, onClick = onClick)
+            .semantics { role = Role.Button }
             .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        if (loading) SpinningIcon(size = 16.dp, tint = fg)
+        if (loading) SpinningIcon(size = 18.dp, tint = fg)
         else if (icon != null) LIcon(icon, 18.dp, fg)
         Text(text, style = ts(fontSize, 600, fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (trailingIcon != null) LIcon(trailingIcon, 18.dp, fg)
     }
 }
 
-/** .mess-icon-button */
+/** A 48dp circular icon button with a ripple and an optional notification dot. */
 @Composable
-fun IconCircleButton(icon: Lucide, onClick: () -> Unit, size: Dp = Dim.control, iconSize: Dp = 18.dp, bordered: Boolean = true, dot: Boolean = false) {
+fun AppIconButton(
+    icon: Lucide,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = C.ink,
+    iconSize: Dp = 22.dp,
+    badge: Boolean = false,
+    enabled: Boolean = true,
+) {
     Box(
-        Modifier
-            .size(size)
+        modifier
+            .size(48.dp)
             .clip(CircleShape)
-            .background(if (bordered) C.surface else Color.Transparent)
-            .then(if (bordered) Modifier.border(1.dp, C.line, CircleShape) else Modifier)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        LIcon(icon, iconSize, C.ink)
-        if (dot) {
+        LIcon(icon, iconSize, if (enabled) tint else C.muted, contentDescription = contentDescription)
+        if (badge) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 9.dp, end = 10.dp)
-                    .size(9.dp)
+                    .padding(top = 11.dp, end = 11.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
                     .background(C.surface)
                     .padding(2.dp)
                     .clip(CircleShape)
-                    .background(C.brand),
+                    .background(C.danger),
             )
         }
     }
@@ -316,14 +472,14 @@ fun IconCircleButton(icon: Lucide, onClick: () -> Unit, size: Dp = Dim.control, 
 
 // --- Avatars ---
 
-val AvatarGreen = C.brandDark
-val AvatarBlue = Color(0xFF3B82D6)
-val AvatarPurple = Color(0xFF7C5CC4)
-val AvatarAmber = Color(0xFFE08A3C)
-val AvatarTeal = Color(0xFF2AA39A)
+val AvatarGreen = Color(0xFF0F7A51)
+val AvatarBlue = Color(0xFF3B78C8)
+val AvatarPurple = Color(0xFF7259C0)
+val AvatarAmber = Color(0xFFC9772C)
+val AvatarTeal = Color(0xFF238F87)
 
 @Composable
-fun Avatar(initials: String, color: Color, size: Dp = 36.dp, fontSize: Float = 12f) {
+fun Avatar(initials: String, color: Color, size: Dp = 40.dp, fontSize: Float = 14f) {
     Box(Modifier.size(size).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
         Text(initials, style = ts(fontSize, 700, Color.White))
     }
@@ -337,220 +493,484 @@ fun initialsOf(first: String?, last: String?, mail: String?): String {
 // --- Forms ---
 
 @Composable
-fun FormLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = ts(13f, 600), modifier = modifier.padding(top = 8.dp))
-}
+fun fieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = C.ink,
+    unfocusedTextColor = C.ink,
+    disabledTextColor = C.muted,
+    focusedContainerColor = C.field,
+    unfocusedContainerColor = C.field,
+    disabledContainerColor = C.soft,
+    errorContainerColor = C.field,
+    cursorColor = C.brand,
+    errorCursorColor = C.danger,
+    focusedBorderColor = C.brand,
+    unfocusedBorderColor = C.outline.copy(alpha = 0.7f),
+    disabledBorderColor = C.line,
+    errorBorderColor = C.danger,
+    focusedLeadingIconColor = C.brandDark,
+    unfocusedLeadingIconColor = C.secondary,
+    disabledLeadingIconColor = C.muted,
+    errorLeadingIconColor = C.danger,
+    focusedTrailingIconColor = C.secondary,
+    unfocusedTrailingIconColor = C.secondary,
+    errorTrailingIconColor = C.danger,
+    focusedLabelColor = C.brandDark,
+    unfocusedLabelColor = C.secondary,
+    disabledLabelColor = C.muted,
+    errorLabelColor = C.danger,
+    focusedPlaceholderColor = C.muted,
+    unfocusedPlaceholderColor = C.muted,
+    focusedSupportingTextColor = C.muted,
+    unfocusedSupportingTextColor = C.muted,
+    errorSupportingTextColor = C.danger,
+    focusedPrefixColor = C.secondary,
+    unfocusedPrefixColor = C.secondary,
+)
 
-/** .mess-form input */
+/** A Material outlined text field in MessWise colours, with keyboard type and IME action. */
 @Composable
-fun FormInput(
+fun MessTextField(
     value: String,
     onValueChange: (String) -> Unit,
+    label: String,
     modifier: Modifier = Modifier,
-    placeholder: String = "",
-    keyboardType: KeyboardType = KeyboardType.Text,
-    singleLine: Boolean = true,
-    enabled: Boolean = true,
+    placeholder: String? = null,
     leadingIcon: Lucide? = null,
-    background: Color = C.field,
     trailing: (@Composable () -> Unit)? = null,
-    readOnly: Boolean = false,
-    onClick: (() -> Unit)? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
+    imeAction: ImeAction = ImeAction.Next,
+    onImeAction: (() -> Unit)? = null,
+    error: String? = null,
+    supportingText: String? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    password: Boolean = false,
+    enabled: Boolean = true,
+    prefix: String? = null,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = ControlShape
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(Dim.control)
-            .clip(shape)
-            .background(background)
-            .border(1.dp, if (focused) C.brand else C.line, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(
-            Modifier.padding(start = if (leadingIcon != null) 14.dp else 16.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (leadingIcon != null) LIcon(leadingIcon, 18.dp, C.muted)
-            Box(Modifier.weight(1f)) {
-                if (onClick != null) {
-                    Text(value.ifEmpty { placeholder }, style = ts(15f, 400, if (value.isEmpty()) C.muted else C.ink), maxLines = 1)
-                } else {
-                    if (value.isEmpty()) Text(placeholder, style = ts(15f, 400, C.muted), maxLines = 1)
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        enabled = enabled,
-                        readOnly = readOnly,
-                        singleLine = singleLine,
-                        textStyle = ts(15f, 400, C.ink),
-                        cursorBrush = SolidColor(C.brandDark),
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-                    )
-                }
-            }
-            trailing?.invoke()
-        }
-    }
+    var visible by remember { mutableStateOf(false) }
+    val actions = if (onImeAction != null) {
+        KeyboardActions(
+            onDone = { onImeAction() },
+            onGo = { onImeAction() },
+            onSearch = { onImeAction() },
+            onSend = { onImeAction() },
+        )
+    } else KeyboardActions.Default
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = if (singleLine) 1 else 6,
+        textStyle = ts(16f, 400, C.ink),
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        leadingIcon = leadingIcon?.let { { LIcon(it, 20.dp) } },
+        trailingIcon = when {
+            password -> ({
+                AppIconButton(
+                    if (visible) Lucide.EyeOff else Lucide.Eye,
+                    if (visible) "Hide password" else "Show password",
+                    { visible = !visible },
+                    tint = C.secondary,
+                    iconSize = 20.dp,
+                )
+            })
+            trailing != null -> trailing
+            else -> null
+        },
+        prefix = prefix?.let { { Text(it) } },
+        isError = error != null,
+        supportingText = (error ?: supportingText)?.let { { Text(it) } },
+        visualTransformation = if (password && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            capitalization = capitalization,
+            autoCorrectEnabled = !password && keyboardType == KeyboardType.Text,
+            keyboardType = if (password) KeyboardType.Password else keyboardType,
+            imeAction = imeAction,
+        ),
+        keyboardActions = actions,
+        shape = ControlShape,
+        colors = fieldColors(),
+    )
 }
 
-/** .mess-form select / .mb-filter, rendered as a dropdown menu. */
+/** A read-only field that opens a picker when tapped (dates, months, etc.). */
 @Composable
-fun <T> FormSelect(
+fun PickerField(
+    value: String,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    leadingIcon: Lucide? = null,
+    trailingIcon: Lucide = Lucide.ChevronDown,
+    enabled: Boolean = true,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val click by rememberUpdatedState(onClick)
+    LaunchedEffect(interaction, enabled) {
+        interaction.interactions.collect { if (it is PressInteraction.Release && enabled) click() }
+    }
+    OutlinedTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = ts(16f, 400, C.ink),
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        leadingIcon = leadingIcon?.let { { LIcon(it, 20.dp) } },
+        trailingIcon = { LIcon(trailingIcon, 20.dp) },
+        interactionSource = interaction,
+        shape = ControlShape,
+        colors = fieldColors(),
+        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
+    )
+}
+
+/** A Material exposed dropdown with the options listed in a menu. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> MessSelect(
+    label: String,
     value: T,
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     leadingIcon: Lucide? = null,
-    background: Color = C.field,
-    fontWeight: Int = 400,
-    fontSize: Float = 15f,
-    height: Dp = Dim.control,
+    placeholder: String? = null,
     enabled: Boolean = true,
-    placeholder: String = "",
 ) {
     var open by remember { mutableStateOf(false) }
-    val label = options.firstOrNull { it.first == value }?.second ?: placeholder
-    Box(modifier) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                .clip(ControlShape)
-                .background(background)
-                .border(1.dp, if (open) C.brand else C.line, ControlShape)
-                .clickable(enabled = enabled) { open = true }
-                .padding(start = if (leadingIcon != null) 14.dp else 16.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val dim = if (enabled) 1f else 0.6f
-            if (leadingIcon != null) LIcon(leadingIcon, 18.dp, C.secondary.copy(alpha = dim))
-            Text(
-                label,
-                style = ts(fontSize, fontWeight, (if (options.any { it.first == value }) C.ink else C.muted).copy(alpha = dim)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            LIcon(Lucide.ChevronDown, 16.dp, C.secondary.copy(alpha = dim))
-        }
-        DropdownMenu(
+    val text = options.firstOrNull { it.first == value }?.second.orEmpty()
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { if (enabled) open = it }, modifier = modifier) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            textStyle = ts(16f, 400, C.ink),
+            label = { Text(label) },
+            placeholder = placeholder?.let { { Text(it) } },
+            leadingIcon = leadingIcon?.let { { LIcon(it, 20.dp) } },
+            trailingIcon = { LIcon(Lucide.ChevronDown, 20.dp, modifier = Modifier.rotate(if (open) 180f else 0f)) },
+            shape = ControlShape,
+            colors = fieldColors(),
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            containerColor = C.surface,
+            containerColor = C.raised,
             shape = ControlShape,
             border = BorderStroke(1.dp, C.line),
-            offset = DpOffset(0.dp, 4.dp),
-            modifier = Modifier.heightIn(max = 320.dp),
         ) {
-            options.forEach { (key, text) ->
+            options.forEach { (key, name) ->
                 val selected = key == value
                 DropdownMenuItem(
-                    text = { Text(text, style = ts(14f, if (selected) 600 else 400, if (selected) C.brandDark else C.ink)) },
+                    text = { Text(name, style = ts(15f, if (selected) 600 else 400, if (selected) C.brandDark else C.ink)) },
                     onClick = {
                         open = false
                         onSelect(key)
                     },
-                    trailingIcon = if (selected) ({ LIcon(Lucide.Check, 16.dp, C.brandDark) }) else null,
-                    modifier = Modifier.background(if (selected) C.brandSoft else Color.Transparent),
+                    trailingIcon = if (selected) ({ LIcon(Lucide.Check, 18.dp, C.brandDark) }) else null,
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
         }
     }
 }
 
-/** A date input (yyyy-MM-dd value) that opens a calendar; days after [maxKey] cannot be picked. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** A date field (yyyy-MM-dd value) that opens the Material date picker. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(value: String, onChange: (String) -> Unit, maxKey: String? = null, minKey: String? = null) {
+fun DateField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    maxKey: String? = null,
+    minKey: String? = null,
+) {
     var open by remember { mutableStateOf(false) }
     val utc = remember {
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
     }
     fun millis(key: String?): Long? = key?.let { runCatching { utc.parse(it)?.time }.getOrNull() }
-    val shown = value.split("-").takeIf { it.size == 3 }?.let { "${it[2]}/${it[1]}/${it[0]}" } ?: ""
+    val shown = millis(value)?.let {
+        java.text.SimpleDateFormat("EEE, d MMM yyyy", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .format(java.util.Date(it))
+    }.orEmpty()
 
-    FormInput(
-        value = shown,
-        onValueChange = {},
-        placeholder = "dd/mm/yyyy",
-        onClick = { open = true },
-        trailing = { LIcon(Lucide.CalendarDays, 18.dp, C.secondary) },
-    )
+    PickerField(shown, label, { open = true }, modifier, placeholder = "Select a date", trailingIcon = Lucide.CalendarDays)
     if (open) {
         val maxMillis = millis(maxKey)
         val minMillis = millis(minKey)
-        val state = androidx.compose.material3.rememberDatePickerState(
+        val state = rememberDatePickerState(
             initialSelectedDateMillis = millis(value),
-            selectableDates = object : androidx.compose.material3.SelectableDates {
+            selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean =
                     (maxMillis == null || utcTimeMillis <= maxMillis) && (minMillis == null || utcTimeMillis >= minMillis)
             },
         )
-        val colors = androidx.compose.material3.DatePickerDefaults.colors(
-            containerColor = C.surface,
-            selectedDayContainerColor = C.brandDark,
-            todayDateBorderColor = C.brandDark,
+        val colors = DatePickerDefaults.colors(
+            containerColor = C.raised,
+            titleContentColor = C.secondary,
+            headlineContentColor = C.ink,
+            weekdayContentColor = C.secondary,
+            subheadContentColor = C.secondary,
+            navigationContentColor = C.ink,
+            yearContentColor = C.ink,
+            currentYearContentColor = C.brandDark,
+            selectedYearContentColor = C.onFill,
+            selectedYearContainerColor = C.fill,
+            dayContentColor = C.ink,
+            disabledDayContentColor = C.muted.copy(alpha = 0.5f),
+            selectedDayContentColor = C.onFill,
+            selectedDayContainerColor = C.fill,
             todayContentColor = C.brandDark,
-            selectedYearContainerColor = C.brandDark,
+            todayDateBorderColor = C.brand,
+            dividerColor = C.line,
         )
-        androidx.compose.material3.DatePickerDialog(
+        DatePickerDialog(
             onDismissRequest = { open = false },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
+                TextButton(onClick = {
                     state.selectedDateMillis?.let { onChange(utc.format(java.util.Date(it))) }
                     open = false
                 }) { Text("OK", style = ts(14f, 600, C.brandDark)) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Cancel", style = ts(14f, 600, C.secondary)) }
+                TextButton(onClick = { open = false }) { Text("Cancel", style = ts(14f, 600, C.secondary)) }
             },
             colors = colors,
         ) {
-            androidx.compose.material3.DatePicker(state = state, colors = colors)
+            DatePicker(state = state, colors = colors)
         }
     }
 }
 
-// --- Dialog ---
+/** Material segmented buttons for a small set of mutually exclusive options. */
+@Composable
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (key, label) ->
+            SegmentedButton(
+                selected = key == selected,
+                onClick = { onSelect(key) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = C.brandSoft,
+                    activeContentColor = C.brandDark,
+                    activeBorderColor = C.outline.copy(alpha = 0.7f),
+                    inactiveContainerColor = C.surface,
+                    inactiveContentColor = C.secondary,
+                    inactiveBorderColor = C.outline.copy(alpha = 0.7f),
+                ),
+                label = { Text(label, style = ts(14f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
 
-/** .mess-dialog with the X close button. */
+/** A horizontally scrolling row of Material filter chips. */
+@Composable
+fun <T> FilterChips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (key, label) ->
+            val active = key == selected
+            FilterChip(
+                selected = active,
+                onClick = { onSelect(key) },
+                label = { Text(label, style = ts(13f, 600)) },
+                leadingIcon = if (active) ({ LIcon(Lucide.Check, 16.dp) }) else null,
+                shape = Pill,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = C.surface,
+                    labelColor = C.secondary,
+                    selectedContainerColor = C.brandSoft,
+                    selectedLabelColor = C.brandDark,
+                    selectedLeadingIconColor = C.brandDark,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = active,
+                    borderColor = C.outline.copy(alpha = 0.6f),
+                    selectedBorderColor = C.brand.copy(alpha = 0.5f),
+                ),
+            )
+        }
+    }
+}
+
+/** Previous / next month stepper with the month name in the middle. */
+@Composable
+fun MonthSwitcher(month: String, onChange: (String) -> Unit, maxMonth: String? = null, modifier: Modifier = Modifier) {
+    val canGoNext = maxMonth == null || month < maxMonth
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(PanelShape)
+            .background(C.surface)
+            .border(1.dp, C.line, PanelShape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIconButton(Lucide.ChevronLeft, "Previous month", { onChange(shiftMonth(month, -1)) }, tint = C.secondary)
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(Lucide.CalendarDays, 18.dp, C.brand)
+            Text(monthLabel(month), style = ts(15f, 600))
+        }
+        AppIconButton(Lucide.ChevronRight, "Next month", { onChange(shiftMonth(month, 1)) }, tint = C.secondary, enabled = canGoNext)
+    }
+}
+
+// --- Sheets and dialogs ---
+
+/** A modal bottom sheet with a title, used for forms and details. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessSheet(
+    title: String,
+    onClose: () -> Unit,
+    subtitle: String? = null,
+    dismissible: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val state = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { dismissible || it != SheetValue.Hidden },
+    )
+    ModalBottomSheet(
+        onDismissRequest = { if (dismissible) onClose() },
+        sheetState = state,
+        containerColor = C.raised,
+        contentColor = C.ink,
+        scrimColor = Color.Black.copy(alpha = if (C.isDark) 0.6f else 0.4f),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            Text(title, style = ts(20f, 700, lineHeight = 1.25f))
+            if (subtitle != null) {
+                Text(subtitle, style = ts(14f, 400, C.secondary, lineHeight = 1.45f), modifier = Modifier.padding(top = 4.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+            content()
+        }
+    }
+}
+
+/** Full-width action buttons at the bottom of a sheet: the primary action last. */
+@Composable
+fun SheetActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(top = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** A Material confirmation dialog; destructive actions use the danger colour. */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    message: AnnotatedString,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    icon: Lucide = Lucide.Trash2,
+    destructive: Boolean = true,
+    busy: Boolean = false,
+    error: String = "",
+) {
+    val accent = if (destructive) C.danger else C.brandDark
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        icon = { LIcon(icon, 24.dp, accent) },
+        title = { Text(title, style = ts(20f, 700), textAlign = TextAlign.Center) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(message, style = ts(14f, 400, C.secondary, lineHeight = 1.5f))
+                if (error.isNotEmpty()) Alert(error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy) {
+                if (busy) SpinningIcon(size = 16.dp, tint = accent)
+                Text(confirmLabel, style = ts(14f, 700, if (busy) C.muted else accent), modifier = Modifier.padding(start = if (busy) 6.dp else 0.dp))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel", style = ts(14f, 600, C.secondary)) }
+        },
+        containerColor = C.raised,
+        shape = RoundedCornerShape(28.dp),
+    )
+}
+
+@Composable
+fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    icon: Lucide = Lucide.Trash2,
+    destructive: Boolean = true,
+    busy: Boolean = false,
+    error: String = "",
+) = ConfirmDialog(title, AnnotatedString(message), confirmLabel, onConfirm, onDismiss, icon, destructive, busy, error)
+
+/** A centred Material dialog with custom content; [dismissible] false blocks back and outside taps. */
 @Composable
 fun MessDialog(
     title: String,
     onClose: () -> Unit,
-    maxWidth: Dp = 416.dp,
+    maxWidth: Dp = 420.dp,
     dismissible: Boolean = true,
+    icon: Lucide? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(
+        properties = androidx.compose.ui.window.DialogProperties(
             dismissOnBackPress = dismissible,
             dismissOnClickOutside = dismissible,
             usePlatformDefaultWidth = false,
         ),
     ) {
-        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
                     .widthIn(max = maxWidth)
                     .fillMaxWidth()
-                    .shadow(24.dp, PanelShape, ambientColor = Color(0x551B432E), spotColor = Color(0x551B432E))
-                    .clip(PanelShape)
-                    .background(C.surface)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(C.raised)
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),
             ) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = ts(20f, 700), modifier = Modifier.weight(1f))
-                    if (dismissible) IconCircleButton(Lucide.X, onClose)
-                }
+                if (icon != null) LIcon(icon, 26.dp, C.brand, Modifier.padding(bottom = 12.dp))
+                Text(title, style = ts(22f, 700), modifier = Modifier.padding(bottom = 8.dp))
                 content()
             }
         }
@@ -559,98 +979,7 @@ fun MessDialog(
 
 @Composable
 fun DialogLead(text: String) {
-    Text(text, style = ts(13f, 400, C.secondary, lineHeight = 1.5f), modifier = Modifier.padding(bottom = 8.dp))
-}
-
-@Composable
-fun DialogActions(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier.fillMaxWidth().padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
-}
-
-// --- Popover ---
-
-/** .mess-popover: a white panel that drops below its trigger, aligned to its right edge. */
-@Composable
-fun PopoverMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    width: Dp = 288.dp,
-    padding: Dp = 16.dp,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        containerColor = C.surface,
-        shape = PanelShape,
-        border = BorderStroke(1.dp, C.line),
-        shadowElevation = 12.dp,
-        offset = DpOffset(0.dp, 8.dp),
-        modifier = Modifier.width(width),
-    ) {
-        Column(Modifier.padding(horizontal = padding, vertical = padding - 8.dp), content = content)
-    }
-}
-
-@Composable
-fun MenuAction(icon: Lucide, text: String, danger: Boolean = false, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(ControlShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LIcon(icon, 16.dp, if (danger) C.danger else C.ink)
-        Text(text, style = ts(13f, 400, if (danger) C.danger else C.ink))
-    }
-}
-
-// --- Stat card ---
-
-/** .mess-card.mess-stat */
-@Composable
-fun StatCard(
-    icon: Lucide,
-    tone: Tone,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    valueColor: Color = C.ink,
-    hint: String? = null,
-    background: Brush? = null,
-    footer: (@Composable () -> Unit)? = null,
-) {
-    MessCard(modifier, padding = PaddingValues(16.dp), background = background) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ToneIcon(icon, tone, 52.dp, 24.dp)
-            Column(Modifier.weight(1f)) {
-                Text(label, style = ts(13f, 500, C.secondary), modifier = Modifier.padding(bottom = 4.dp))
-                Text(value, style = ts(24f, 700, valueColor, lineHeight = 1.2f))
-                if (hint != null) Text(hint, style = ts(12f, 400, C.muted), modifier = Modifier.padding(top = 4.dp))
-                footer?.invoke()
-            }
-        }
-    }
-}
-
-@Composable
-fun ToneIcon(icon: Lucide, tone: Tone, size: Dp = 52.dp, iconSize: Dp = 24.dp, shape: Shape = ControlShape) {
-    Box(Modifier.size(size).clip(shape).background(tone.bg), contentAlignment = Alignment.Center) {
-        LIcon(icon, iconSize, tone.fg)
-    }
-}
-
-@Composable
-fun BoxScope.Centered(content: @Composable () -> Unit) {
-    Box(Modifier.align(Alignment.Center)) { content() }
+    Text(text, style = ts(14f, 400, C.secondary, lineHeight = 1.5f), modifier = Modifier.padding(bottom = 8.dp))
 }
 
 @Composable

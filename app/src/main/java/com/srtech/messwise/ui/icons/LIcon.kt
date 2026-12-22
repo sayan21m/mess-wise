@@ -43,10 +43,11 @@ fun LIcon(
     tint: Color = Color.Unspecified,
     modifier: Modifier = Modifier,
     strokeWidth: Float = 2f,
+    contentDescription: String? = null,
 ) {
     Icon(
         imageVector = icon.vector(strokeWidth),
-        contentDescription = null,
+        contentDescription = contentDescription,
         tint = if (tint == Color.Unspecified) androidx.compose.material3.LocalContentColor.current else tint,
         modifier = modifier.size(size),
     )

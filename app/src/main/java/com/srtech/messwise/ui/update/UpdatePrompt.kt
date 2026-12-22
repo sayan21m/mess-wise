@@ -118,6 +118,7 @@ fun UpdatePrompt(app: AppState) {
             }
         },
         dismissible = !shown.forced && !busy,
+        icon = Lucide.Download,
     ) {
         DialogLead(
             info.message.ifBlank {
@@ -158,7 +159,7 @@ fun UpdatePrompt(app: AppState) {
                 MessButton(
                     "Not now",
                     { updater.skip(info); offer = null },
-                    kind = ButtonKind.Secondary,
+                    kind = ButtonKind.Text,
                     enabled = !busy,
                     horizontalPadding = 16.dp,
                 )

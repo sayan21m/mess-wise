@@ -1,26 +1,18 @@
 package com.srtech.messwise.ui.mess
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,15 +25,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -55,28 +47,30 @@ import com.srtech.messwise.data.Transaction
 import com.srtech.messwise.data.User
 import com.srtech.messwise.data.messageOr
 import com.srtech.messwise.data.personName
+import com.srtech.messwise.ui.auth.emailError
 import com.srtech.messwise.ui.components.Alert
+import com.srtech.messwise.ui.components.AppIconButton
 import com.srtech.messwise.ui.components.Avatar
 import com.srtech.messwise.ui.components.ButtonKind
+import com.srtech.messwise.ui.components.ConfirmDialog
 import com.srtech.messwise.ui.components.ControlShape
-import com.srtech.messwise.ui.components.DialogActions
-import com.srtech.messwise.ui.components.DialogLead
-import com.srtech.messwise.ui.components.FormInput
-import com.srtech.messwise.ui.components.FormLabel
-import com.srtech.messwise.ui.components.FormSelect
+import com.srtech.messwise.ui.components.EmptyState
+import com.srtech.messwise.ui.components.FilterChips
+import com.srtech.messwise.ui.components.ListRow
+import com.srtech.messwise.ui.components.LocalScreenHost
 import com.srtech.messwise.ui.components.Loading
-import com.srtech.messwise.ui.components.MenuAction
 import com.srtech.messwise.ui.components.MessButton
 import com.srtech.messwise.ui.components.MessCard
-import com.srtech.messwise.ui.components.MessDialog
-import com.srtech.messwise.ui.components.MutedText
-import com.srtech.messwise.ui.components.PopoverMenu
-import com.srtech.messwise.ui.components.ToneIcon
+import com.srtech.messwise.ui.components.MessSheet
+import com.srtech.messwise.ui.components.MessTextField
+import com.srtech.messwise.ui.components.Pill
+import com.srtech.messwise.ui.components.RowDivider
+import com.srtech.messwise.ui.components.ScreenFab
+import com.srtech.messwise.ui.components.SheetActions
+import com.srtech.messwise.ui.components.TextAction
 import com.srtech.messwise.ui.icons.LIcon
 import com.srtech.messwise.ui.icons.Lucide
 import com.srtech.messwise.ui.theme.C
-import com.srtech.messwise.ui.theme.Dim
-import com.srtech.messwise.ui.theme.Tone
 import com.srtech.messwise.ui.theme.ts
 import com.srtech.messwise.util.dateLabel
 import com.srtech.messwise.util.inr
@@ -96,24 +90,36 @@ private fun RoleChip(role: String) {
     val isAdmin = role == Roles.ADMIN
     val icon = when (role) {
         Roles.ADMIN -> Lucide.Crown
-        Roles.MEMBER -> Lucide.Users
+        Roles.MEMBER -> Lucide.User
         else -> Lucide.ShieldCheck
     }
-    val fg = if (isAdmin) Color(0xFF8A5A00) else C.secondary
+    val fg = if (isAdmin) C.amber else C.secondary
     Row(
-        Modifier.clip(ControlShape).background(if (isAdmin) C.amberSoft else C.soft).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.clip(Pill).background(if (isAdmin) C.amberSoft else C.soft).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        LIcon(icon, 14.dp, fg)
+        LIcon(icon, 13.dp, fg)
         Text(Roles.label(role), style = ts(12f, 600, fg), maxLines = 1)
     }
 }
 
 @Composable
-private fun MemberAvatar(user: User, large: Boolean = false) {
-    if (large) Avatar(initialsOfName(personName(user)), avatarToneFor(user.userId), 72.dp, 22f)
-    else Avatar(initialsOfName(personName(user)), avatarToneFor(user.userId))
+private fun MemberAvatar(user: User, size: Int = 40) {
+    Avatar(initialsOfName(personName(user)), avatarToneFor(user.userId), size.dp, if (size >= 64) 22f else 14f)
+}
+
+@Composable
+private fun NameWithYou(name: String, own: Boolean, size: Float = 15f) {
+    Text(
+        buildAnnotatedString {
+            append(name)
+            if (own) withStyle(SpanStyle(color = C.muted, fontWeight = FontWeight.Normal)) { append(" (you)") }
+        },
+        style = ts(size, 600),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 private class MembersDetails(
@@ -123,11 +129,9 @@ private class MembersDetails(
     val error: String,
 )
 
-private data class Notice(val text: String, val success: Boolean = true)
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun MembersPage(app: AppState, mess: Mess) {
+    val host = LocalScreenHost.current
     val user = app.user
     var details by remember { mutableStateOf<MembersDetails?>(null) }
     var version by remember { mutableIntStateOf(0) }
@@ -139,14 +143,13 @@ fun MembersPage(app: AppState, mess: Mess) {
     var editing by remember { mutableStateOf<Member?>(null) }
     var removing by remember { mutableStateOf<Member?>(null) }
     var dueMember by remember { mutableStateOf<Pair<Int, String>?>(null) }
-    var notice by remember { mutableStateOf(Notice("")) }
-    val panelRequester = remember { BringIntoViewRequester() }
+    val focus = LocalFocusManager.current
 
     val isAdmin = mess.role == Roles.ADMIN
     val canSeeAllMeals = isAdmin || mess.role == Roles.MEAL_MANAGER
     val canSeeAllDues = isAdmin || mess.role == Roles.FUND_MANAGER
 
-    LaunchedEffect(mess.messId, version) {
+    LaunchedEffect(mess.messId, version, host?.refreshTick) {
         details = coroutineScope {
             val members = async { runCatching { app.api.listMembers(mess.messId) } }
             val transactions = async { runCatching { app.api.listTransactions(mess.messId) } }
@@ -159,6 +162,7 @@ fun MembersPage(app: AppState, mess: Mess) {
                 m.exceptionOrNull()?.messageOr("Unable to load members.") ?: "",
             )
         }
+        host?.refreshed()
     }
 
     val dueUserId = selectedId?.takeIf { it == user?.userId || canSeeAllDues }
@@ -172,20 +176,15 @@ fun MembersPage(app: AppState, mess: Mess) {
         }
     }
 
-    LaunchedEffect(selectedId) {
-        if (selectedId != null) {
-            kotlinx.coroutines.delay(50)
-            panelRequester.bringIntoView()
-        }
-    }
-
-    fun reload(text: String, success: Boolean = true) {
+    fun reload(text: String) {
         inviting = false
         editing = null
         removing = null
-        notice = Notice(text, success)
+        host?.notify(text)
         version++
     }
+
+    ScreenFab("Invite", Lucide.UserPlus, visible = isAdmin && details != null) { inviting = true }
 
     val ready = details != null
     val members = details?.members.orEmpty()
@@ -199,7 +198,7 @@ fun MembersPage(app: AppState, mess: Mess) {
     val adminCount = members.count { it.role == Roles.ADMIN }
     val memberCount = members.count { it.role == Roles.MEMBER }
     val managerCount = members.size - adminCount - memberCount
-    val roles = members.map { it.role }.distinct()
+    val roles = members.map { it.role }.distinct().sortedBy { ROLE_ORDER.indexOf(it) }
     val needle = query.trim().lowercase()
 
     val rows = members
@@ -210,226 +209,98 @@ fun MembersPage(app: AppState, mess: Mess) {
     val selected = selectedId?.let { id -> members.firstOrNull { it.user.userId == id } }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (notice.text.isNotEmpty()) Alert(notice.text, success = notice.success)
         details?.error?.takeIf { it.isNotEmpty() }?.let { Alert(it) }
 
-        MessCard(padding = PaddingValues(horizontal = 8.dp, vertical = 16.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                SummaryStat(Lucide.Users, Tone.Green, if (ready) members.size.toString() else "—", "Total Members")
-                SummaryStat(Lucide.Crown, Tone.Purple, if (ready) adminCount.toString() else "—", if (adminCount == 1) "Admin" else "Admins")
-                SummaryStat(Lucide.User, Tone.Blue, if (ready) memberCount.toString() else "—", if (memberCount == 1) "Member" else "Members")
-                SummaryStat(Lucide.ShieldCheck, Tone.Amber, if (ready) managerCount.toString() else "—", if (managerCount == 1) "Manager" else "Managers")
+        MessCard(padding = PaddingValues(vertical = 14.dp, horizontal = 8.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                CountCell(if (ready) members.size else null, "Total", Modifier.weight(1f))
+                CountCell(if (ready) adminCount else null, if (adminCount == 1) "Admin" else "Admins", Modifier.weight(1f))
+                CountCell(if (ready) managerCount else null, if (managerCount == 1) "Manager" else "Managers", Modifier.weight(1f))
+                CountCell(if (ready) memberCount else null, if (memberCount == 1) "Member" else "Members", Modifier.weight(1f))
             }
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FormInput(
-                query, { query = it },
-                placeholder = "Search member (name, email...)",
-                leadingIcon = Lucide.Search,
-                background = C.surface,
-            )
-            FormSelect(
-                roleFilter,
-                listOf("ALL" to "All Roles") + roles.map { it to Roles.label(it) },
-                { roleFilter = it },
-                background = C.surface,
-                fontWeight = 500,
-                fontSize = 14f,
-                modifier = Modifier.weight(1f),
-            )
-            MessButton(
-                "Add Member",
-                { notice = Notice(""); inviting = true },
-                icon = Lucide.UserPlus,
-                enabled = isAdmin,
-            )
+        MessTextField(
+            query, { query = it }, "Search members",
+            placeholder = "Name or email",
+            leadingIcon = Lucide.Search,
+            trailing = if (query.isNotEmpty()) ({ AppIconButton(Lucide.X, "Clear search", { query = "" }, tint = C.secondary, iconSize = 20.dp) }) else null,
+            imeAction = ImeAction.Search,
+            onImeAction = { focus.clearFocus() },
+        )
+        if (roles.size > 1) {
+            FilterChips(listOf("ALL" to "All roles") + roles.map { it to Roles.label(it) }, roleFilter, { roleFilter = it })
         }
 
-        MessCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+        MessCard(padding = PaddingValues(0.dp)) {
             when {
-                !ready -> Loading("Loading…")
-                rows.isEmpty() -> Text(
-                    if (members.isEmpty()) "No members to show." else "No members match your search.",
-                    style = ts(13f, 400, C.muted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
+                !ready -> Loading("Loading members…")
+                rows.isEmpty() -> EmptyState(
+                    Lucide.Users,
+                    if (members.isEmpty()) "No members to show" else "No matches",
+                    if (members.isEmpty()) "Members will appear here once they join." else "Try a different name, email or role.",
                 )
-                else -> Column(Modifier.horizontalScroll(rememberScrollState())) {
-                    Row(Modifier.clip(ControlShape).background(C.soft)) {
-                        HeadCell("#", 48.dp)
-                        HeadCell("Member", 250.dp)
-                        HeadCell("Role", 150.dp)
-                        HeadCell("Joined On", 120.dp)
-                        Box(Modifier.width(48.dp))
-                    }
-                    rows.forEachIndexed { index, member ->
-                        val own = member.user.userId == user?.userId
-                        val isSelected = selected?.user?.userId == member.user.userId
-                        val canManage = isAdmin && !own
-                        val name = personName(member.user)
-                        Row(
-                            Modifier
-                                .padding(top = 8.dp)
-                                .clip(ControlShape)
-                                .background(if (isSelected) Color(0xFFD3EBDD) else Color.Transparent)
-                                .clickable { selectedId = member.user.userId },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("${index + 1}", style = ts(13f, 400, C.secondary), modifier = Modifier.width(48.dp).padding(16.dp))
-                            Row(
-                                Modifier.width(250.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                MemberAvatar(member.user)
-                                Column {
-                                    Text(
-                                        buildAnnotatedString {
-                                            append(name)
-                                            if (own) withStyle(SpanStyle(color = C.muted, fontWeight = FontWeight.Normal)) { append(" (you)") }
-                                        },
-                                        style = ts(14f, 700),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(member.user.mail.orEmpty(), style = ts(12f, 400, C.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            Box(Modifier.width(150.dp).padding(horizontal = 16.dp)) { RoleChip(member.role) }
-                            BodyCell(dateLabel(member.joinedAt), 120.dp)
-                            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
-                                if (canManage) MemberRowMenu(
-                                    onEdit = { notice = Notice(""); editing = member },
-                                    onRemove = { notice = Notice(""); removing = member },
-                                )
-                            }
-                        }
-                    }
+                else -> rows.forEachIndexed { index, member ->
+                    if (index > 0) RowDivider(70.dp)
+                    val own = member.user.userId == user?.userId
+                    ListRow(
+                        personName(member.user),
+                        subtitle = member.user.mail,
+                        leading = { MemberAvatar(member.user) },
+                        trailing = { RoleChip(member.role) },
+                        titleContent = { NameWithYou(personName(member.user), own) },
+                        onClick = { selectedId = member.user.userId },
+                    )
                 }
             }
         }
 
         if (transactions == null && ready) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                LIcon(Lucide.Receipt, 14.dp, C.muted)
-                MutedText("Contribution totals are unavailable right now.")
-            }
-        }
-
-        if (selected != null) {
-            val own = selected.user.userId == user?.userId
-            val canManage = isAdmin && !own
-            val name = personName(selected.user)
-            val contributed = contributions[selected.user.userId] ?: 0.0
-            val canSeeMeals = canSeeAllMeals || own
-            val monthMeals = if (canSeeMeals && meals != null) {
-                meals.filter { it.userId == selected.user.userId && it.monthKey == thisMonth }.sumOf { it.mealCount }
-            } else null
-            val dueReady = due.first == "${mess.messId}:${selected.user.userId}:$version"
-            val totalDue = if (dueReady) due.second else null
-            val days = maxOf(0L, ((Date().time - (parseIso(selected.joinedAt)?.time ?: Date().time)) / 86_400_000L)).toInt()
-
-            MessCard(Modifier.bringIntoViewRequester(panelRequester)) {
-                Box(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Row(
-                            Modifier.padding(end = 24.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            MemberAvatar(selected.user, large = true)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    buildAnnotatedString {
-                                        append(name)
-                                        if (own) withStyle(SpanStyle(color = C.muted, fontWeight = FontWeight.Normal)) { append(" (you)") }
-                                    },
-                                    style = ts(18f, 700),
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    LIcon(Lucide.Mail, 14.dp, C.secondary)
-                                    Text(selected.user.mail.orEmpty(), style = ts(13f, 400, C.secondary))
-                                }
-                                RoleChip(selected.role)
-                            }
-                        }
-
-                        Column(Modifier.drawBehind { drawLine(C.line, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }) {
-                            Fact(Lucide.CalendarDays, "Joining Date", dateLabel(selected.joinedAt))
-                            Fact(Lucide.Users, "Role", Roles.label(selected.role))
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Metric(Tone.Green, Lucide.Coins, "Total Contribution", if (transactions != null) inr(contributed) else "—")
-                            Metric(Tone.Purple, Lucide.Utensils, "This Month Meal Count", monthMeals?.toString() ?: "—")
-                            if (totalDue == null) {
-                                Metric(Tone.Red, Lucide.Wallet, "This Month Due", "—")
-                            } else {
-                                Metric(
-                                    if (totalDue > 0) Tone.Green else Tone.Red,
-                                    Lucide.Wallet,
-                                    "This Month Due",
-                                    inr(abs(totalDue)),
-                                    valueColor = if (totalDue > 0) C.brandDark else C.ink,
-                                    link = "See other months",
-                                ) { dueMember = selected.user.userId to name }
-                            }
-                            Metric(Tone.Blue, Lucide.CalendarDays, "Member Since", "$days ${if (days == 1) "day" else "days"}")
-                        }
-
-                        if (canManage) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                MessButton(
-                                    "Edit Member",
-                                    { notice = Notice(""); editing = selected },
-                                    Modifier.weight(1f),
-                                    kind = ButtonKind.Secondary,
-                                    icon = Lucide.Pencil,
-                                    horizontalPadding = 12.dp,
-                                    fontSize = 13f,
-                                )
-                                Box(
-                                    Modifier
-                                        .size(Dim.control)
-                                        .clip(ControlShape)
-                                        .background(C.dangerSoft)
-                                        .border(1.dp, Color(0xFFF3C7C7), ControlShape)
-                                        .clickable { notice = Notice(""); removing = selected },
-                                    contentAlignment = Alignment.Center,
-                                ) { LIcon(Lucide.Trash2, 18.dp, C.danger) }
-                            }
-                        } else {
-                            MutedText(
-                                if (own) "You can't change or remove your own membership." else "Only mess admins can edit or remove members.",
-                                Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    Box(
-                        Modifier.align(Alignment.TopEnd).size(32.dp).clip(CircleShape).clickable { selectedId = null },
-                        contentAlignment = Alignment.Center,
-                    ) { LIcon(Lucide.X, 18.dp, C.secondary) }
-                }
-            }
+            Text("Contribution totals are unavailable right now.", style = ts(13f, 400, C.muted))
         }
     }
 
+    if (selected != null) {
+        val own = selected.user.userId == user?.userId
+        val canSeeMeals = canSeeAllMeals || own
+        val monthMeals = if (canSeeMeals && meals != null) {
+            meals.filter { it.userId == selected.user.userId && it.monthKey == thisMonth }.sumOf { it.mealCount }
+        } else null
+        val dueReady = due.first == "${mess.messId}:${selected.user.userId}:$version"
+        MemberSheet(
+            selected,
+            own = own,
+            canManage = isAdmin && !own,
+            contributed = if (transactions != null) contributions[selected.user.userId] ?: 0.0 else null,
+            monthMeals = monthMeals,
+            canSeeDue = own || canSeeAllDues,
+            totalDue = if (dueReady) due.second else null,
+            onDueHistory = {
+                dueMember = selected.user.userId to personName(selected.user)
+                selectedId = null
+            },
+            onChangeRole = {
+                editing = selected
+                selectedId = null
+            },
+            onRemove = { removing = selected },
+            onClose = { selectedId = null },
+        )
+    }
     dueMember?.let { (userId, name) ->
-        DueHistoryDialog(app, mess.messId, userId, name, canSeeAllDues, onCleared = {
-            notice = Notice(it)
+        DueHistorySheet(app, mess.messId, userId, name, canSeeAllDues, onCleared = {
+            host?.notify(it)
             version++
         }) { dueMember = null }
     }
     if (inviting) {
-        InviteMemberDialog(app, mess.messId, onClose = { inviting = false }) { sent, email ->
+        InviteSheet(app, mess.messId, onClose = { inviting = false }) { sent, email ->
             if (sent) reload("Invitation sent to $email.")
-            else reload("Invitation created for $email, but the email could not be sent. Ask them to check later or try again.", success = false)
+            else reload("Invitation created for $email, but the email couldn't be sent. Try again later.")
         }
     }
     editing?.let { member ->
-        ChangeRoleDialog(app, mess.messId, member, personName(member.user), onClose = { editing = null }) { name, role ->
+        RoleSheet(app, mess.messId, member, personName(member.user), onClose = { editing = null }) { name, role ->
             reload("$name is now ${Roles.label(role)}.")
         }
     }
@@ -442,172 +313,198 @@ fun MembersPage(app: AppState, mess: Mess) {
 }
 
 @Composable
-private fun SummaryStat(icon: Lucide, tone: Tone, value: String, label: String) {
-    Row(
-        Modifier.padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        ToneIcon(icon, tone, 44.dp, 22.dp)
-        Column {
-            Text(value, style = ts(24f, 700, lineHeight = 1.1f))
-            Text(label, style = ts(12f, 400, C.secondary))
-        }
+private fun CountCell(value: Int?, label: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value?.toString() ?: "—", style = ts(20f, 700, lineHeight = 1.2f))
+        Text(label, style = ts(12f, 400, C.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun Fact(icon: Lucide, label: String, value: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind { drawLine(C.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LIcon(icon, 16.dp, C.secondary)
-            Text(label, style = ts(13f, 400, C.secondary))
-        }
-        Text(value, style = ts(13f, 600))
-    }
-}
-
-@Composable
-private fun Metric(
-    tone: Tone,
-    icon: Lucide,
-    label: String,
-    value: String,
-    valueColor: Color = C.ink,
-    link: String? = null,
-    onClick: (() -> Unit)? = null,
+private fun MemberSheet(
+    member: Member,
+    own: Boolean,
+    canManage: Boolean,
+    contributed: Double?,
+    monthMeals: Int?,
+    canSeeDue: Boolean,
+    totalDue: Double?,
+    onDueHistory: () -> Unit,
+    onChangeRole: () -> Unit,
+    onRemove: () -> Unit,
+    onClose: () -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(ControlShape)
-            .background(tone.bg)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        LIcon(icon, 20.dp, tone.fg)
-        Text(label, style = ts(12f, 400, C.secondary))
-        Text(value, style = ts(20f, 700, valueColor, lineHeight = 1.2f))
-        if (link != null) Text(link, style = ts(11f, 400, C.secondary).copy(textDecoration = TextDecoration.Underline))
+    val name = personName(member.user)
+    val days = maxOf(0L, ((Date().time - (parseIso(member.joinedAt)?.time ?: Date().time)) / 86_400_000L)).toInt()
+    MessSheet(if (own) "Your membership" else "Member details", onClose) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            MemberAvatar(member.user, 64)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                NameWithYou(name, own, 18f)
+                member.user.mail?.let { Text(it, style = ts(14f, 400, C.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                RoleChip(member.role)
+            }
+        }
+        Column(Modifier.padding(top = 12.dp)) {
+            Fact("Joined", dateLabel(member.joinedAt))
+            Fact("Member for", "$days ${if (days == 1) "day" else "days"}")
+            Fact("Total contribution", contributed?.let { inr(it) } ?: "—")
+            Fact("Meals this month", monthMeals?.toString() ?: "—")
+            if (canSeeDue) {
+                Fact(
+                    "Due this month",
+                    when {
+                        totalDue == null -> "—"
+                        totalDue > 0 -> "${inr(totalDue)} credit"
+                        totalDue == 0.0 -> "Settled"
+                        else -> "${inr(abs(totalDue))} due"
+                    },
+                    valueColor = when {
+                        totalDue == null || totalDue == 0.0 -> C.ink
+                        totalDue > 0 -> C.brandDark
+                        else -> C.danger
+                    },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextAction("See other months", onDueHistory, icon = Lucide.History)
+                }
+            }
+        }
+        if (canManage) {
+            SheetActions {
+                MessButton("Remove", onRemove, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = Lucide.Trash2)
+                MessButton("Change role", onChangeRole, Modifier.weight(1f), kind = ButtonKind.BrandDark, icon = Lucide.Pencil, horizontalPadding = 12.dp)
+            }
+        } else {
+            Text(
+                if (own) "You can't change or remove your own membership." else "Only mess admins can change roles or remove members.",
+                style = ts(13f, 400, C.muted),
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun MemberRowMenu(onEdit: () -> Unit, onRemove: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Box(Modifier.size(32.dp).clip(CircleShape).clickable { open = true }, contentAlignment = Alignment.Center) {
-            LIcon(Lucide.Ellipsis, 18.dp, C.secondary)
-        }
-        PopoverMenu(open, { open = false }, width = 144.dp, padding = 8.dp) {
-            MenuAction(Lucide.Pencil, "Edit role") { open = false; onEdit() }
-            MenuAction(Lucide.Trash2, "Remove", danger = true) { open = false; onRemove() }
-        }
-    }
-}
-
-@Composable
-private fun InviteMemberDialog(app: AppState, messId: String, onClose: () -> Unit, onSent: (Boolean, String) -> Unit) {
+private fun InviteSheet(app: AppState, messId: String, onClose: () -> Unit, onSent: (Boolean, String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     var email by remember { mutableStateOf("") }
+    var fieldError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
 
-    MessDialog("Add member", onClose) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DialogLead("Enter their email. They'll get a link to join this mess, valid for 7 days.")
-            FormLabel("Email address")
-            FormInput(email, { email = it }, placeholder = "name@example.com", keyboardType = KeyboardType.Email)
-            if (error.isNotEmpty()) Alert(error)
-            DialogActions {
-                MessButton("Cancel", onClose, kind = ButtonKind.Secondary, enabled = !saving)
-                MessButton(
-                    if (saving) "Sending…" else "Send invitation",
-                    {
-                        error = ""
-                        if (email.isBlank()) {
-                            error = "Please enter an email address."
-                            return@MessButton
-                        }
-                        saving = true
-                        scope.launch {
-                            try {
-                                val sent = app.api.sendInvitation(messId, email.trim())
-                                onSent(sent, email.trim())
-                            } catch (err: Exception) {
-                                error = err.messageOr("Unable to send the invitation.")
-                                saving = false
-                            }
-                        }
-                    },
-                    icon = Lucide.Send,
-                    enabled = !saving,
-                )
+    fun send() {
+        error = ""
+        fieldError = if (email.isBlank()) "Enter their email address." else emailError(email)
+        if (fieldError != null) return
+        focus.clearFocus()
+        saving = true
+        scope.launch {
+            try {
+                val sent = app.api.sendInvitation(messId, email.trim())
+                onSent(sent, email.trim())
+            } catch (err: Exception) {
+                error = err.messageOr("Unable to send the invitation.")
+                saving = false
             }
+        }
+    }
+
+    MessSheet(
+        "Invite a member",
+        onClose,
+        subtitle = "They'll get an email with a link to join this mess. The link is valid for 7 days.",
+        dismissible = !saving,
+    ) {
+        MessTextField(
+            email, { email = it; fieldError = null }, "Email address",
+            placeholder = "name@example.com",
+            leadingIcon = Lucide.Mail,
+            keyboardType = KeyboardType.Email,
+            imeAction = ImeAction.Send,
+            onImeAction = ::send,
+            error = fieldError,
+        )
+        if (error.isNotEmpty()) Alert(error, modifier = Modifier.padding(top = 12.dp))
+        SheetActions {
+            MessButton("Cancel", onClose, Modifier.weight(1f), kind = ButtonKind.Secondary, enabled = !saving)
+            MessButton(
+                if (saving) "Sending…" else "Send invite", ::send, Modifier.weight(1f),
+                kind = ButtonKind.BrandDark, icon = Lucide.Send, loading = saving, horizontalPadding = 12.dp,
+            )
         }
     }
 }
 
+private val ROLE_ORDER = listOf(Roles.ADMIN, Roles.FUND_MANAGER, Roles.MEAL_MANAGER, Roles.MEMBER)
+
 private val ROLE_OPTIONS = listOf(
-    Roles.MEMBER to "Member",
-    Roles.MEAL_MANAGER to "Meal manager",
-    Roles.FUND_MANAGER to "Fund manager",
-    Roles.ADMIN to "Admin",
+    Triple(Roles.MEMBER, "Member", "Sees the mess and records their own cash in and out."),
+    Triple(Roles.MEAL_MANAGER, "Meal manager", "Records and edits meals for everyone."),
+    Triple(Roles.FUND_MANAGER, "Fund manager", "Manages everyone's transactions and dues."),
+    Triple(Roles.ADMIN, "Admin", "Full control, including members and roles."),
 )
 
 @Composable
-private fun ChangeRoleDialog(app: AppState, messId: String, member: Member, name: String, onClose: () -> Unit, onSaved: (String, String) -> Unit) {
+private fun RoleSheet(app: AppState, messId: String, member: Member, name: String, onClose: () -> Unit, onSaved: (String, String) -> Unit) {
     val scope = rememberCoroutineScope()
-    var role by remember { mutableStateOf(if (ROLE_OPTIONS.any { it.first == member.role }) member.role else "") }
+    var role by remember { mutableStateOf(member.role) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
 
-    MessDialog("Edit member", onClose) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                buildAnnotatedString {
-                    append("Choose what ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = C.ink)) { append(name) }
-                    append(
-                        " can do in this mess. Admins manage members and transactions, meal managers manage meal records, " +
-                            "and fund managers manage other members' transactions.",
+    MessSheet("Change role", onClose, subtitle = "Choose what $name can do in this mess.", dismissible = !saving) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ROLE_OPTIONS.forEach { (key, label, description) ->
+                val active = key == role
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(ControlShape)
+                        .background(if (active) C.brandSoft else Color.Transparent)
+                        .border(1.dp, if (active) C.brand.copy(alpha = 0.5f) else C.line, ControlShape)
+                        .selectable(selected = active, enabled = !saving, role = Role.RadioButton) { role = key }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RadioButton(
+                        selected = active,
+                        onClick = null,
+                        colors = RadioButtonDefaults.colors(selectedColor = C.brand, unselectedColor = C.outline),
                     )
-                },
-                style = ts(13f, 400, C.secondary, lineHeight = 1.5f),
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            FormLabel("Role")
-            FormSelect(role, ROLE_OPTIONS, { role = it }, placeholder = "Select a role")
-            if (error.isNotEmpty()) Alert(error)
-            DialogActions {
-                MessButton("Cancel", onClose, kind = ButtonKind.Secondary, enabled = !saving)
-                MessButton(
-                    if (saving) "Saving…" else "Save role",
-                    {
-                        error = ""
-                        saving = true
-                        scope.launch {
-                            try {
-                                app.api.updateMemberRole(messId, member.user.userId, role)
-                                onSaved(name, role)
-                            } catch (err: Exception) {
-                                error = err.messageOr("Unable to update the role.")
-                                saving = false
-                            }
-                        }
-                    },
-                    icon = Lucide.Save,
-                    enabled = !saving && role.isNotEmpty() && role != member.role,
-                )
+                    Column(Modifier.weight(1f)) {
+                        Text(label, style = ts(15f, 600, if (active) C.brandDark else C.ink))
+                        Text(description, style = ts(13f, 400, C.secondary, lineHeight = 1.4f))
+                    }
+                }
             }
+        }
+        if (error.isNotEmpty()) Alert(error, modifier = Modifier.padding(top = 12.dp))
+        SheetActions {
+            MessButton("Cancel", onClose, Modifier.weight(1f), kind = ButtonKind.Secondary, enabled = !saving)
+            MessButton(
+                if (saving) "Saving…" else "Save role",
+                {
+                    error = ""
+                    saving = true
+                    scope.launch {
+                        try {
+                            app.api.updateMemberRole(messId, member.user.userId, role)
+                            onSaved(name, role)
+                        } catch (err: Exception) {
+                            error = err.messageOr("Unable to update the role.")
+                            saving = false
+                        }
+                    }
+                },
+                Modifier.weight(1f),
+                kind = ButtonKind.BrandDark,
+                loading = saving,
+                enabled = role != member.role,
+                horizontalPadding = 12.dp,
+            )
         }
     }
 }
@@ -618,45 +515,35 @@ private fun RemoveMemberDialog(app: AppState, messId: String, member: Member, na
     var error by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf(false) }
 
-    MessDialog("Remove from mess", onClose) {
-        Text(
-            buildAnnotatedString {
-                append("Remove ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = C.ink)) { append(name) }
-                append(" from this mess? They will lose access immediately. Their past transactions stay in the history.")
-            },
-            style = ts(13f, 400, C.secondary, lineHeight = 1.5f),
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-        if (error.isNotEmpty()) Alert(error)
-        DialogActions {
-            MessButton("Cancel", onClose, kind = ButtonKind.Secondary, enabled = !removing)
-            MessButton(
-                if (removing) "Removing…" else "Remove",
-                {
-                    error = ""
-                    removing = true
-                    scope.launch {
-                        try {
-                            app.api.removeMember(messId, member.user.userId)
-                            onRemoved(name)
-                        } catch (err: Exception) {
-                            error = err.messageOr("Unable to remove this member.")
-                            removing = false
-                        }
-                    }
-                },
-                kind = ButtonKind.Danger,
-                icon = Lucide.Trash2,
-                enabled = !removing,
-            )
-        }
-    }
+    ConfirmDialog(
+        "Remove member?",
+        buildAnnotatedString {
+            append("Remove ")
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = C.ink)) { append(name) }
+            append(" from this mess? They lose access immediately. Their past transactions stay in the history.")
+        },
+        "Remove",
+        onConfirm = {
+            error = ""
+            removing = true
+            scope.launch {
+                try {
+                    app.api.removeMember(messId, member.user.userId)
+                    onRemoved(name)
+                } catch (err: Exception) {
+                    error = err.messageOr("Unable to remove this member.")
+                    removing = false
+                }
+            }
+        },
+        onDismiss = onClose,
+        busy = removing,
+        error = error,
+    )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DueHistoryDialog(
+private fun DueHistorySheet(
     app: AppState,
     messId: String,
     userId: Int,
@@ -669,7 +556,7 @@ private fun DueHistoryDialog(
     var months by remember { mutableStateOf<List<DueMonth>?>(null) }
     var loadError by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
-    var confirming by remember { mutableStateOf("") }
+    var confirming by remember { mutableStateOf<DueMonth?>(null) }
     var clearing by remember { mutableStateOf(false) }
     var clearError by remember { mutableStateOf("") }
 
@@ -683,77 +570,34 @@ private fun DueHistoryDialog(
         }
     }
 
-    MessDialog("Monthly dues – $name", onClose, maxWidth = 448.dp) {
-        DialogLead("Each month is calculated on its own: cash paid minus the cost of meals.")
+    MessSheet("Monthly dues", onClose, subtitle = "$name · each month is cash paid minus the cost of meals.") {
         when {
             months == null -> Loading("Loading…")
             loadError.isNotEmpty() -> Alert(loadError)
+            months.isNullOrEmpty() -> Text("No months to show yet.", style = ts(14f, 400, C.muted))
             else -> {
-                if (clearError.isNotEmpty()) Alert(clearError, modifier = Modifier.padding(bottom = 8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    months.orEmpty().forEach { item ->
+                Column(Modifier.clip(ControlShape).border(1.dp, C.line, ControlShape)) {
+                    months.orEmpty().forEachIndexed { index, item ->
+                        if (index > 0) RowDivider(0.dp)
                         Row(
-                            Modifier.fillMaxWidth().clip(ControlShape).background(C.soft).padding(horizontal = 16.dp, vertical = 12.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(monthLabel(item.month), style = ts(14f, 700))
+                                Text(monthLabel(item.month), style = ts(15f, 600))
                                 val parts = buildString {
                                     append("${item.totalMealCount} ${if (item.totalMealCount == 1) "meal" else "meals"} · ")
                                     append("${inr(item.mealCost)} cost · ${inr(item.totalCashIn)} paid")
                                     if (item.totalCleared > 0) append(" · ${inr(item.totalCleared)} cleared")
                                     if (item.totalCleared < 0) append(" · ${inr(abs(item.totalCleared))} credit cleared")
                                 }
-                                Text(parts, style = ts(12f, 400, C.secondary))
+                                Text(parts, style = ts(12f, 400, C.secondary, lineHeight = 1.4f))
                             }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.width(IntrinsicDueWidth),
-                            ) {
+                            Column(horizontalAlignment = Alignment.End) {
                                 DueAmount(item.due)
-                                if (canClear && item.due != 0.0 && confirming != item.month) {
-                                    MessButton(
-                                        if (item.due < 0) "Clear due" else "Clear credit",
-                                        { clearError = ""; confirming = item.month },
-                                        kind = ButtonKind.Secondary,
-                                        height = 30.dp,
-                                        horizontalPadding = 12.dp,
-                                        fontSize = 13f,
-                                    )
-                                }
-                                if (canClear && item.due != 0.0 && confirming == item.month) {
-                                    MessButton(
-                                        if (clearing) "Clearing…" else "Confirm ${inr(abs(item.due))}",
-                                        {
-                                            clearing = true
-                                            clearError = ""
-                                            scope.launch {
-                                                try {
-                                                    app.api.clearDue(messId, userId, item.month)
-                                                    confirming = ""
-                                                    refresh++
-                                                    onCleared(
-                                                        "Cleared ${inr(abs(item.due))} ${if (item.due < 0) "due" else "credit"} for ${monthLabel(item.month)}.",
-                                                    )
-                                                } catch (err: Exception) {
-                                                    clearError = err.messageOr("Unable to clear the due.")
-                                                } finally {
-                                                    clearing = false
-                                                }
-                                            }
-                                        },
-                                        enabled = !clearing,
-                                        height = 30.dp,
-                                        horizontalPadding = 12.dp,
-                                        fontSize = 13f,
-                                    )
-                                    MessButton(
-                                        "Cancel", { confirming = "" },
-                                        kind = ButtonKind.Secondary, enabled = !clearing,
-                                        height = 30.dp, horizontalPadding = 12.dp, fontSize = 13f,
-                                    )
+                                if (canClear && item.due != 0.0) {
+                                    TextAction(if (item.due < 0) "Clear due" else "Clear credit", { clearError = ""; confirming = item })
                                 }
                             }
                         }
@@ -769,14 +613,42 @@ private fun DueHistoryDialog(
             }
         }
     }
-}
 
-private val IntrinsicDueWidth = 150.dp
+    confirming?.let { item ->
+        val kind = if (item.due < 0) "due" else "credit"
+        ConfirmDialog(
+            "Clear $kind?",
+            "Mark ${inr(abs(item.due))} $kind for ${monthLabel(item.month)} as settled for $name?",
+            "Clear $kind",
+            onConfirm = {
+                clearing = true
+                clearError = ""
+                scope.launch {
+                    try {
+                        app.api.clearDue(messId, userId, item.month)
+                        confirming = null
+                        refresh++
+                        onCleared("Cleared ${inr(abs(item.due))} $kind for ${monthLabel(item.month)}.")
+                    } catch (err: Exception) {
+                        clearError = err.messageOr("Unable to clear the due.")
+                    } finally {
+                        clearing = false
+                    }
+                }
+            },
+            onDismiss = { confirming = null },
+            icon = Lucide.CircleCheck,
+            destructive = false,
+            busy = clearing,
+            error = clearError,
+        )
+    }
+}
 
 @Composable
 private fun DueAmount(due: Double) {
     val (text, fg, bg) = when {
-        due == 0.0 -> Triple("Settled", C.secondary, C.surface)
+        due == 0.0 -> Triple("Settled", C.secondary, C.soft)
         due > 0 -> Triple("${inr(due)} credit", C.brandDark, C.brandSoft)
         else -> Triple("${inr(abs(due))} due", C.danger, C.dangerSoft)
     }
@@ -784,6 +656,7 @@ private fun DueAmount(due: Double) {
         text,
         style = ts(13f, 700, fg),
         maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(bg).padding(horizontal = 12.dp, vertical = 4.dp),
+        textAlign = TextAlign.End,
+        modifier = Modifier.clip(Pill).background(bg).padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }

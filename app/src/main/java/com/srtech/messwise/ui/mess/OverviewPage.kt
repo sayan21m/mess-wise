@@ -1,14 +1,16 @@
 package com.srtech.messwise.ui.mess
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,27 +21,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.srtech.messwise.AppState
+import com.srtech.messwise.Section
 import com.srtech.messwise.data.MealRate
 import com.srtech.messwise.data.MealRecord
 import com.srtech.messwise.data.Member
 import com.srtech.messwise.data.Mess
 import com.srtech.messwise.data.Roles
 import com.srtech.messwise.data.Transaction
+import com.srtech.messwise.data.User
 import com.srtech.messwise.data.messageOr
 import com.srtech.messwise.ui.components.Alert
 import com.srtech.messwise.ui.components.CardTitle
 import com.srtech.messwise.ui.components.Chip
-import com.srtech.messwise.ui.components.ControlShape
+import com.srtech.messwise.ui.components.EmptyState
+import com.srtech.messwise.ui.components.LocalScreenHost
+import com.srtech.messwise.ui.components.Loading
 import com.srtech.messwise.ui.components.MessCard
-import com.srtech.messwise.ui.components.MutedText
 import com.srtech.messwise.ui.components.ProgressBar
-import com.srtech.messwise.ui.components.StatCard
+import com.srtech.messwise.ui.components.RowDivider
+import com.srtech.messwise.ui.components.SectionHeader
+import com.srtech.messwise.ui.components.StatTile
+import com.srtech.messwise.ui.components.TileRow
+import com.srtech.messwise.ui.home.greeting
 import com.srtech.messwise.ui.icons.LIcon
 import com.srtech.messwise.ui.icons.Lucide
 import com.srtech.messwise.ui.theme.C
@@ -69,12 +80,14 @@ private class OverviewData(
 
 private fun mealWord(count: Int?) = if (count == 1) "meal" else "meals"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun OverviewPage(app: AppState, mess: Mess) {
+fun OverviewPage(app: AppState, mess: Mess, onOpen: (Section) -> Unit) {
+    val host = LocalScreenHost.current
     var data by remember { mutableStateOf<OverviewData?>(null) }
     val user = app.user
 
-    LaunchedEffect(mess.messId) {
+    LaunchedEffect(mess.messId, host?.refreshTick) {
         val month = thisMonthKey()
         var firstError: Throwable? = null
         suspend fun <T> attempt(block: suspend () -> T): T? = try {
@@ -93,165 +106,196 @@ fun OverviewPage(app: AppState, mess: Mess) {
             val due = async { attempt { app.api.due(mess.messId, month = month) } }
             OverviewData(
                 balance.await(), transactions.await(), members.await(), records.await(),
-                mealTotal.await(), mealRate.await(), due.await(), "",
+                mealTotal.await(), mealRate.await(), due.await(),
+                firstError?.messageOr("Some mess data could not be loaded.") ?: "",
             )
-        }.let { result ->
-            firstError?.let { OverviewData(result.balance, result.transactions, result.members, result.records, result.mealTotal, result.mealRate, result.due, it.messageOr("Some mess data could not be loaded.")) } ?: result
         }
+        host?.refreshed()
     }
 
     val now = Calendar.getInstance()
     val dayOfMonth = now.get(Calendar.DAY_OF_MONTH)
-    val daysInMonth = now.getActualMaximum(Calendar.DAY_OF_MONTH)
     val today = todayKey()
     val monthKey = today.take(7)
 
     val canManageMeals = mess.role == Roles.ADMIN || mess.role == Roles.MEAL_MANAGER
     val records = data?.records
+    val members = data?.members
     val todayRecords = records?.filter { it.dayKey == today }
     val todayMeals = todayRecords?.sumOf { it.mealCount }
     val trackedToday = todayRecords?.map { it.userId }?.toSet()?.size ?: 0
+    val myTodayMeals = todayRecords?.filter { it.userId == user?.userId }?.sumOf { it.mealCount }
     val myMonthMeals = records?.filter { it.userId == user?.userId && it.monthKey == monthKey }?.sumOf { it.mealCount }
     val monthMeals = data?.mealTotal
 
     val totalDue = data?.due
     val owed = totalDue?.let { maxOf(-it, 0.0) }
     val dueHint = when {
-        totalDue == null -> ""
+        totalDue == null -> null
         totalDue > 0 -> "Credit ${inr(totalDue)}"
         totalDue == 0.0 -> "All settled"
-        else -> "Meals cost more than your cash in"
+        else -> "Meals cost more than you paid"
     }
-    val monthCashIn = data?.transactions
-        ?.filter { it.isCashIn && parseIso(it.date)?.let(::monthKeyOf) == monthKey }
-        ?.sumOf { it.amount }
-    val balance = data?.balance
+    val transactions = data?.transactions
+    val thisMonth = transactions?.filter { parseIso(it.date)?.let(::monthKeyOf) == monthKey }
+    val monthIn = thisMonth?.filter { it.isCashIn }?.sumOf { it.amount }
+    val monthOut = thisMonth?.filter { !it.isCashIn }?.sumOf { it.amount }
     val mealRate = data?.mealRate
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        data?.error?.takeIf { it.isNotEmpty() }?.let { Alert(it) }
-
-        StatCard(
-            Lucide.Utensils, Tone.Green, "This Month Meal Count",
-            monthMeals?.toString() ?: "—",
-            hint = if (monthMeals != null) "All members, this month" else null,
-        )
-        StatCard(
-            Lucide.Coins, Tone.Blue, "Total Cash In",
-            monthCashIn?.let { inr(it) } ?: "—",
-            hint = if (balance == null) "This month" else "This month · Balance ${inr(balance)}",
-        )
-        StatCard(
-            Lucide.Wallet, if (owed == 0.0) Tone.Green else Tone.Red, "Pending Due (This Month)",
-            owed?.let { inr(it) } ?: "—",
-            valueColor = if (owed == 0.0) C.ink else C.red,
-            hint = dueHint.ifEmpty { null },
-        )
-        StatCard(
-            Lucide.IndianRupee, Tone.Purple, "Meal Rate",
-            mealRate?.let { "${inr(it.mealRate)} / meal" } ?: "—",
-            valueColor = C.purple,
-            hint = mealRate?.let { "${inr(it.totalCashOut)} spent this month" },
-        )
-
-        MessCard {
-            CardTitle(Lucide.CookingPot, "Next Meal")
-            Text("No menu planned yet", style = ts(20f, 700), modifier = Modifier.padding(bottom = 4.dp))
-            MutedText("Menu planning is coming soon.")
-        }
-
-        MessCard {
-            CardTitle(Lucide.ChartNoAxesColumnIncreasing, "Meal Status (Today)")
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatusTile(
-                    tracked = (todayMeals ?: 0) > 0,
-                    icon = if ((todayMeals ?: 0) > 0) Lucide.CircleCheck else Lucide.Clock,
-                    value = todayMeals?.toString() ?: "—",
-                    label = if (canManageMeals) "${mealWord(todayMeals)} tracked today" else "your ${mealWord(todayMeals)} today",
-                )
-                StatusTile(
-                    tracked = canManageMeals && trackedToday > 0,
-                    icon = Lucide.Users,
-                    value = if (canManageMeals) {
-                        if (records != null && data?.members != null) "$trackedToday / ${data?.members?.size}" else "—"
-                    } else {
-                        myMonthMeals?.toString() ?: "—"
-                    },
-                    label = if (canManageMeals) "members tracked" else "your ${mealWord(myMonthMeals)} this month",
-                )
+        Column {
+            Text("${greeting()}, ${user?.firstName ?: "there"}", style = ts(22f, 700, lineHeight = 1.2f, letter = -0.02f))
+            FlowRow(
+                Modifier.padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Chip(Roles.label(mess.role), C.brandDark, C.brandSoft, icon = if (mess.role == Roles.ADMIN) Lucide.Crown else Lucide.ShieldCheck)
+                mess.messCode?.let { Chip("Code $it", icon = Lucide.ClipboardList) }
+                members?.let { Chip("${it.size} ${if (it.size == 1) "member" else "members"}", icon = Lucide.Users) }
             }
         }
 
+        if (data == null) {
+            MessCard { Loading("Loading your mess…") }
+            return@Column
+        }
+        data?.error?.takeIf { it.isNotEmpty() }?.let { Alert(it) }
+
+        BalanceCard(data?.balance, monthIn, monthOut) { onOpen(Section.Transactions) }
+
+        TileRow {
+            StatTile(
+                Lucide.Utensils, Tone.Green, "Meals this month", monthMeals?.toString() ?: "—",
+                Modifier.weight(1f),
+                hint = monthMeals?.let { "Avg ${fixed(it.toDouble() / dayOfMonth, 1)} a day" },
+                onClick = { onOpen(Section.Meals) },
+            )
+            StatTile(
+                Lucide.IndianRupee, Tone.Purple, "Meal rate", mealRate?.let { inr(it.mealRate) } ?: "—",
+                Modifier.weight(1f),
+                hint = mealRate?.let { "${inr(it.totalCashOut)} spent" },
+                onClick = { onOpen(Section.Summary) },
+            )
+        }
+        TileRow {
+            StatTile(
+                Lucide.Wallet, if (owed == 0.0) Tone.Green else Tone.Red, "Your due this month", owed?.let { inr(it) } ?: "—",
+                Modifier.weight(1f),
+                valueColor = if (owed != null && owed > 0) C.red else C.ink,
+                hint = dueHint,
+            )
+            StatTile(
+                Lucide.Coins, Tone.Blue, "Your meals this month", myMonthMeals?.toString() ?: "—",
+                Modifier.weight(1f),
+                hint = "So far in ${now.getDisplayName(Calendar.MONTH, Calendar.LONG, java.util.Locale.ENGLISH)}",
+            )
+        }
+
         MessCard {
-            CardTitle(Lucide.ClipboardList, "Today's Menu") { Chip(todayLongLabel()) }
-            listOf(
-                Triple("Breakfast", Lucide.Sunrise, Tone.Amber.fg to Tone.Amber.bg),
-                Triple("Lunch", Lucide.Sun, Color(0xFFC98A00) to Color(0xFFFFF9DB)),
-                Triple("Dinner", Lucide.Moon, Tone.Purple.fg to Tone.Purple.bg),
-            ).forEach { (name, icon, colors) ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .drawBehind { drawLine(C.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.size(32.dp).clip(CircleShape).background(colors.second), contentAlignment = Alignment.Center) {
-                        LIcon(icon, 18.dp, colors.first)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(name, style = ts(14f, 700))
-                        MutedText("Not set")
-                    }
-                    LIcon(Lucide.CircleCheck, 20.dp, C.line)
+            CardTitle(Lucide.Sun, "Today's meals", subtitle = todayLongLabel())
+            if (records == null) {
+                Text("Meal records are unavailable right now.", style = ts(14f, 400, C.muted))
+            } else if (canManageMeals) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text((todayMeals ?: 0).toString(), style = ts(30f, 700, lineHeight = 1.1f))
+                    Text("${mealWord(todayMeals)} tracked", style = ts(14f, 400, C.secondary), modifier = Modifier.padding(bottom = 4.dp))
+                }
+                val total = members?.size ?: 0
+                if (total > 0) {
+                    ProgressBar(trackedToday.toFloat() / total, modifier = Modifier.padding(top = 12.dp))
+                    Text(
+                        "$trackedToday of $total members recorded today",
+                        style = ts(13f, 400, C.secondary),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text((myTodayMeals ?: 0).toString(), style = ts(30f, 700, lineHeight = 1.1f))
+                    Text("${mealWord(myTodayMeals)} for you today", style = ts(14f, 400, C.secondary), modifier = Modifier.padding(bottom = 4.dp))
+                }
+                if ((myTodayMeals ?: 0) == 0) {
+                    Text("Your meal manager hasn't recorded today's meals yet.", style = ts(13f, 400, C.muted), modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
 
-        MessCard {
-            CardTitle(Lucide.CalendarDays, "This Month Overview")
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Month progress", style = ts(13f, 400, C.muted))
-                Text("$dayOfMonth / $daysInMonth days", style = ts(13f, 700))
-            }
-            ProgressBar(dayOfMonth.toFloat() / daysInMonth)
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OverviewTile(Tone.Green, Lucide.Utensils, "Meals", monthMeals?.toString() ?: "—")
-                OverviewTile(Tone.Blue, Lucide.CalendarDays, "Days", "$dayOfMonth / $daysInMonth")
-                OverviewTile(Tone.Purple, Lucide.TrendingUp, "Avg / Day", monthMeals?.let { fixed(it.toDouble() / dayOfMonth, 1) } ?: "—")
-            }
+        RecentTransactions(transactions, members) { onOpen(Section.Transactions) }
+    }
+}
+
+/** The mess fund balance with this month's money in and out. */
+@Composable
+private fun BalanceCard(balance: Double?, monthIn: Double?, monthOut: Double?, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(C.fill, C.fillAccent)))
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button }
+            .padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LIcon(Lucide.Wallet, 18.dp, Color.White.copy(alpha = 0.85f))
+            Text("Mess balance", style = ts(14f, 500, Color.White.copy(alpha = 0.85f)), modifier = Modifier.weight(1f))
+            LIcon(Lucide.ChevronRight, 18.dp, Color.White.copy(alpha = 0.85f))
+        }
+        Text(
+            balance?.let { inr(it) } ?: "—",
+            style = ts(32f, 700, Color.White, lineHeight = 1.2f, letter = -0.02f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowBlock(Lucide.ArrowDown, "Cash in", monthIn, Modifier.weight(1f))
+            FlowBlock(Lucide.ArrowUp, "Cash out", monthOut, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun StatusTile(tracked: Boolean, icon: Lucide, value: String, label: String) {
+private fun FlowBlock(icon: Lucide, label: String, value: Double?, modifier: Modifier) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(ControlShape)
-            .background(if (tracked) C.brandSoft else C.soft)
-            .padding(horizontal = 8.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        LIcon(icon, 22.dp, if (tracked) C.brand else C.muted)
-        Text(value, style = ts(28f, 700, C.ink, lineHeight = 1.1f), modifier = Modifier.padding(top = 4.dp))
-        Text(label, style = ts(12f, 400, if (tracked) C.brand else C.muted), textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            LIcon(icon, 14.dp, Color.White.copy(alpha = 0.85f))
+            Text("$label · this month", style = ts(12f, 500, Color.White.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            value?.let { inr(it) } ?: "—",
+            style = ts(16f, 700, Color.White),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 
 @Composable
-private fun OverviewTile(tone: Tone, icon: Lucide, label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().clip(ControlShape).background(tone.bg).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        LIcon(icon, 20.dp, tone.fg)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = ts(12f, 400, C.secondary))
-            Text(value, style = ts(20f, 700))
+private fun RecentTransactions(transactions: List<Transaction>?, members: List<Member>?, onSeeAll: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionHeader("Recent transactions", action = "See all", onAction = onSeeAll)
+        MessCard(padding = PaddingValues(0.dp)) {
+            when {
+                transactions == null -> Text(
+                    "Transactions are unavailable right now.",
+                    style = ts(14f, 400, C.muted),
+                    modifier = Modifier.padding(16.dp),
+                )
+                transactions.isEmpty() -> EmptyState(Lucide.Receipt, "No transactions yet", "Cash in and cash out entries will appear here.")
+                else -> {
+                    val byId = HashMap<Int, User>()
+                    members.orEmpty().forEach { byId[it.user.userId] = it.user }
+                    sortTransactions(transactions).take(5).forEachIndexed { index, tx ->
+                        if (index > 0) RowDivider(70.dp)
+                        TransactionRow(tx, describeTransaction(tx), transactionMeta(tx, byId), onClick = onSeeAll)
+                    }
+                }
+            }
         }
     }
 }

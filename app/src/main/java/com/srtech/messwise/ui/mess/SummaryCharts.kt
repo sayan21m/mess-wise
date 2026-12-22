@@ -193,7 +193,7 @@ fun CashFlowChart(summary: MonthlySummary) {
                 drawPath(line, C.brandDark, style = Stroke(2 * s.coerceAtLeast(0.7f), join = StrokeJoin.Round))
             }
             daily.forEach { item ->
-                drawCircle(Color.White, 2.4f * s, p(x(item.day), y(item.balance)))
+                drawCircle(C.surface, 2.4f * s, p(x(item.day), y(item.balance)))
                 drawCircle(C.brandDark, 2.4f * s, p(x(item.day), y(item.balance)), style = Stroke(1.5f * s))
             }
 
@@ -207,13 +207,13 @@ fun CashFlowChart(summary: MonthlySummary) {
             if (last != null && active == null) {
                 val badge = measurer.measure(
                     inr(last.balance, 0),
-                    TextStyle(color = Color.White, fontSize = max(11.5f * s, 9.dp.toPx()).toSp(), fontWeight = FontWeight.Bold),
+                    TextStyle(color = C.onFill, fontSize = max(11.5f * s, 9.dp.toPx()).toSp(), fontWeight = FontWeight.Bold),
                 )
                 val badgeWidth = badge.size.width / s + 18
                 val badgeHeight = max(22f, badge.size.height / s + 6)
                 val badgeX = min(max(x(last.day) - badgeWidth / 2, PAD_LEFT), WIDTH - badgeWidth - 4)
                 val badgeY = y(last.balance) - 8 - badgeHeight
-                drawRoundRect(C.brandDark, p(badgeX, badgeY), Size(badgeWidth * s, badgeHeight * s), CornerRadius(6 * s))
+                drawRoundRect(C.fill, p(badgeX, badgeY), Size(badgeWidth * s, badgeHeight * s), CornerRadius(6 * s))
                 drawText(
                     badge,
                     topLeft = Offset(
@@ -222,7 +222,7 @@ fun CashFlowChart(summary: MonthlySummary) {
                     ),
                 )
                 drawCircle(C.brandDark, 4.5f * s, p(x(last.day), y(last.balance)))
-                drawCircle(Color.White, 4.5f * s, p(x(last.day), y(last.balance)), style = Stroke(2 * s))
+                drawCircle(C.surface, 4.5f * s, p(x(last.day), y(last.balance)), style = Stroke(2 * s))
             }
 
             labelDays.forEach { day -> label("$day $monthName", x(day), HEIGHT - 8, 0.5f, axisStyle) }
@@ -237,9 +237,9 @@ fun CashFlowChart(summary: MonthlySummary) {
                     .offset(x = left.coerceIn(0.dp, (widthDp - tooltipWidth).coerceAtLeast(0.dp)), y = 8.dp)
                     .width(IntrinsicSize.Max)
                     .widthIn(min = tooltipWidth)
-                    .shadow(6.dp, ControlShape, ambientColor = Color(0x331B432E), spotColor = Color(0x331B432E))
+                    .then(if (C.isDark) Modifier else Modifier.shadow(6.dp, ControlShape, ambientColor = Color(0x331B432E), spotColor = Color(0x331B432E)))
                     .clip(ControlShape)
-                    .background(C.surface)
+                    .background(C.raised)
                     .border(1.dp, C.line, ControlShape)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),

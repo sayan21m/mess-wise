@@ -6,16 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -31,17 +27,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.srtech.messwise.AppState
-import com.srtech.messwise.Route
-import com.srtech.messwise.Section
 import com.srtech.messwise.data.MealRate
 import com.srtech.messwise.data.MealRecord
 import com.srtech.messwise.data.Member
@@ -51,6 +49,7 @@ import com.srtech.messwise.data.User
 import com.srtech.messwise.data.messageOr
 import com.srtech.messwise.data.personName
 import com.srtech.messwise.ui.components.Alert
+import com.srtech.messwise.ui.components.AppIconButton
 import com.srtech.messwise.ui.components.Avatar
 import com.srtech.messwise.ui.components.AvatarAmber
 import com.srtech.messwise.ui.components.AvatarBlue
@@ -59,31 +58,38 @@ import com.srtech.messwise.ui.components.AvatarPurple
 import com.srtech.messwise.ui.components.AvatarTeal
 import com.srtech.messwise.ui.components.ButtonKind
 import com.srtech.messwise.ui.components.CardTitle
+import com.srtech.messwise.ui.components.ConfirmDialog
 import com.srtech.messwise.ui.components.ControlShape
 import com.srtech.messwise.ui.components.DateField
-import com.srtech.messwise.ui.components.DialogActions
-import com.srtech.messwise.ui.components.DialogLead
-import com.srtech.messwise.ui.components.FormInput
-import com.srtech.messwise.ui.components.FormLabel
-import com.srtech.messwise.ui.components.FormSelect
+import com.srtech.messwise.ui.components.EmptyState
+import com.srtech.messwise.ui.components.ListRow
+import com.srtech.messwise.ui.components.LocalScreenHost
 import com.srtech.messwise.ui.components.Loading
 import com.srtech.messwise.ui.components.MessButton
 import com.srtech.messwise.ui.components.MessCard
-import com.srtech.messwise.ui.components.MessDialog
-import com.srtech.messwise.ui.components.MutedText
+import com.srtech.messwise.ui.components.MessSelect
+import com.srtech.messwise.ui.components.MessSheet
+import com.srtech.messwise.ui.components.MessTextField
+import com.srtech.messwise.ui.components.MonthSwitcher
 import com.srtech.messwise.ui.components.Pill
-import com.srtech.messwise.ui.components.StatCard
-import com.srtech.messwise.ui.components.TxPill
-import com.srtech.messwise.ui.icons.LIcon
+import com.srtech.messwise.ui.components.RowDivider
+import com.srtech.messwise.ui.components.ScreenFab
+import com.srtech.messwise.ui.components.Segmented
+import com.srtech.messwise.ui.components.SheetActions
+import com.srtech.messwise.ui.components.StatTile
+import com.srtech.messwise.ui.components.TextAction
+import com.srtech.messwise.ui.components.TileRow
+import com.srtech.messwise.ui.components.ToneIcon
 import com.srtech.messwise.ui.icons.Lucide
 import com.srtech.messwise.ui.theme.C
 import com.srtech.messwise.ui.theme.Tone
 import com.srtech.messwise.ui.theme.ts
+import com.srtech.messwise.util.dateLabel
 import com.srtech.messwise.util.dateOfKey
 import com.srtech.messwise.util.daysInMonth
 import com.srtech.messwise.util.fixed
 import com.srtech.messwise.util.inr
-import com.srtech.messwise.util.monthShortLabel
+import com.srtech.messwise.util.monthLabel
 import com.srtech.messwise.util.shiftDay
 import com.srtech.messwise.util.shiftMonth
 import com.srtech.messwise.util.thisMonthKey
@@ -102,18 +108,14 @@ private val MEAL_AVATARS = listOf(AvatarGreen, AvatarPurple, AvatarBlue, AvatarA
 private class MealDetails(val records: List<MealRecord>?, val members: List<Member>?, val error: String)
 private class MonthData(val key: String, val total: Int?, val rate: MealRate?, val error: String)
 private data class MealRow(val userId: Int, val name: String, val former: Boolean, val total: Int, val rank: Int = 0)
-
-private sealed interface MealDialogState {
-    data class Single(val userId: Int? = null, val date: String? = null) : MealDialogState
-    data object Bulk : MealDialogState
-}
+private data class MealForm(val userId: Int? = null, val date: String? = null)
 
 private fun sumMonth(records: List<MealRecord>, key: String, upToDay: Int = 31): Int =
     records.filter { it.monthKey == key && (it.recordDate.substring(8, 10).toIntOrNull() ?: 0) <= upToDay }.sumOf { it.mealCount }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MealsPage(app: AppState, mess: Mess) {
+    val host = LocalScreenHost.current
     val user = app.user
     val currentMonth = thisMonthKey()
     var details by remember { mutableStateOf<MealDetails?>(null) }
@@ -122,12 +124,11 @@ fun MealsPage(app: AppState, mess: Mess) {
     var month by remember { mutableStateOf(currentMonth) }
     var calendar by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var showAll by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf<MealDialogState?>(null) }
-    var notice by remember { mutableStateOf("") }
+    var form by remember { mutableStateOf<MealForm?>(null) }
 
     val canManage = mess.role == Roles.ADMIN || mess.role == Roles.MEAL_MANAGER
 
-    LaunchedEffect(mess.messId, version) {
+    LaunchedEffect(mess.messId, version, host?.refreshTick) {
         details = coroutineScope {
             val records = async { runCatching { app.api.listMeals(mess.messId) } }
             val members = async { runCatching { app.api.listMembers(mess.messId) } }
@@ -136,9 +137,10 @@ fun MealsPage(app: AppState, mess: Mess) {
             val failed = r.exceptionOrNull() ?: m.exceptionOrNull()
             MealDetails(r.getOrNull(), m.getOrNull(), failed?.messageOr("Some meal data could not be loaded.") ?: "")
         }
+        host?.refreshed()
     }
 
-    LaunchedEffect(mess.messId, month, version) {
+    LaunchedEffect(mess.messId, month, version, host?.refreshTick) {
         val key = "${mess.messId}:$month"
         monthly = coroutineScope {
             val total = async { runCatching { app.api.mealTotal(mess.messId, month) } }
@@ -151,10 +153,12 @@ fun MealsPage(app: AppState, mess: Mess) {
     }
 
     fun reload(message: String) {
-        dialog = null
-        notice = message
+        form = null
+        host?.notify(message)
         version++
     }
+
+    ScreenFab("Add meals", Lucide.Plus, visible = canManage && details != null) { form = MealForm() }
 
     val ready = details != null
     val records = details?.records.orEmpty()
@@ -164,10 +168,7 @@ fun MealsPage(app: AppState, mess: Mess) {
     val monthReady = monthly?.key == "${mess.messId}:$month"
     val monthTotal = if (monthReady) monthly?.total else null
     val monthRate = if (monthReady) monthly?.rate else null
-
-    val monthList = (0 until 12).map { shiftMonth(currentMonth, -it) }.toMutableSet()
-    records.forEach { monthList.add(it.monthKey) }
-    val monthOptions = monthList.sorted().reversed()
+    val latestMonth = maxOf(currentMonth, records.maxOfOrNull { it.monthKey } ?: currentMonth)
 
     val monthRecords = records.filter { it.monthKey == month }
     val totals = HashMap<Int, Int>()
@@ -196,20 +197,15 @@ fun MealsPage(app: AppState, mess: Mess) {
     val lastTotal = if (canManage) {
         sumMonth(records, shiftMonth(month, -1), if (isCurrent) Calendar.getInstance().get(Calendar.DAY_OF_MONTH) else 31)
     } else 0
-    var totalHint = ""
-    var totalHintUp: Boolean? = null
-    if (canManage && loaded) {
-        if (lastTotal == 0) {
-            totalHint = if (sumVisible == 0) "No meals yet" else "New this month"
-            totalHintUp = true
-        } else {
+    val totalHint = when {
+        !canManage || !loaded -> null
+        lastTotal == 0 -> if (sumVisible == 0) "No meals yet" else "New this month"
+        else -> {
             val pct = (sumVisible - lastTotal).toDouble() / lastTotal * 100
-            totalHint = "${if (pct >= 0) "+" else "−"}${fixed(abs(pct), 1)}% vs ${if (isCurrent) "this time " else ""}last month"
-            totalHintUp = pct >= 0
+            "${if (pct >= 0) "+" else "−"}${fixed(abs(pct), 1)}% vs last month"
         }
     }
 
-    val maxTotal = maxOf(1, rows.maxOfOrNull { it.total } ?: 0)
     val shownRows = if (showAll) rows else rows.take(VISIBLE_ROWS)
     val highest = rows.firstOrNull()?.takeIf { it.total > 0 }
     val lowest = rows.lastOrNull()
@@ -217,191 +213,132 @@ fun MealsPage(app: AppState, mess: Mess) {
 
     fun share(row: MealRow): Int? = messTotal?.let { if (it > 0) (row.total.toDouble() / it * 100).roundToInt() else 0 }
 
-    val periodLabel = if (isCurrent) "This Month" else monthShortLabel(month)
-
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (notice.isNotEmpty()) Alert(notice, success = true)
         val error = details?.error?.takeIf { it.isNotEmpty() } ?: monthly?.takeIf { monthReady }?.error?.takeIf { it.isNotEmpty() }
         if (error != null) Alert(error)
 
-        StatCard(
-            Lucide.UtensilsCrossed, Tone.Green, "Total Meals ($periodLabel)", messTotal?.toString() ?: "—",
-            footer = if (totalHint.isNotEmpty()) ({ TxPill(totalHint, up = totalHintUp, modifier = Modifier.padding(top = 8.dp)) }) else null,
-        )
-        StatCard(
-            Lucide.Users, Tone.Blue, "Active Members",
-            if (canManage) (if (loaded) activeCount.toString() else "—") else members.size.takeIf { it > 0 }?.toString() ?: "—",
-            footer = { TxPill(if (canManage) "of ${members.size} total" else "in this mess", modifier = Modifier.padding(top = 8.dp)) },
-        )
-        StatCard(
-            Lucide.IndianRupee, Tone.Purple, "Meal Rate ($periodLabel)",
-            monthRate?.let { "${inr(it.mealRate)} / meal" } ?: "—",
-            footer = monthRate?.let { { TxPill("${inr(it.totalCashOut)} spent", modifier = Modifier.padding(top = 8.dp)) } },
-        )
-        StatCard(
-            Lucide.CalendarDays, Tone.Amber, "Meal Days", if (loaded) "$mealDays / $monthDays" else "—",
-            footer = if (!canManage) ({ TxPill("Your days", modifier = Modifier.padding(top = 8.dp)) }) else null,
-        )
+        MonthSwitcher(month, { month = it; showAll = false }, maxMonth = latestMonth)
 
-        MessCard {
-            CardTitle(Lucide.ChartNoAxesColumn, "Member Meal Distribution", bottom = 12.dp)
-            FormSelect(
-                month,
-                monthOptions.map { it to monthShortLabel(it) },
-                { month = it },
-                leadingIcon = Lucide.CalendarDays,
-                background = C.surface,
-                fontWeight = 600,
-                fontSize = 14f,
-                modifier = Modifier.padding(bottom = 16.dp).widthIn(min = 144.dp, max = 200.dp),
+        TileRow {
+            StatTile(
+                Lucide.UtensilsCrossed, Tone.Green, if (canManage) "Total meals" else "Mess meals",
+                messTotal?.toString() ?: "—", Modifier.weight(1f), hint = totalHint,
             )
+            StatTile(
+                Lucide.IndianRupee, Tone.Purple, "Meal rate", monthRate?.let { inr(it.mealRate) } ?: "—",
+                Modifier.weight(1f), hint = monthRate?.let { "${inr(it.totalCashOut)} spent" },
+            )
+        }
+        TileRow {
+            StatTile(
+                Lucide.Users, Tone.Blue, "Active members",
+                if (canManage) (if (loaded) activeCount.toString() else "—") else members.size.takeIf { it > 0 }?.toString() ?: "—",
+                Modifier.weight(1f), hint = if (canManage) "of ${members.size} total" else "in this mess",
+            )
+            StatTile(
+                Lucide.CalendarDays, Tone.Amber, if (canManage) "Meal days" else "Your meal days",
+                if (loaded) "$mealDays / $monthDays" else "—", Modifier.weight(1f),
+            )
+        }
 
+        MessCard(padding = PaddingValues(top = 16.dp, bottom = 4.dp)) {
+            CardTitle(
+                Lucide.ChartNoAxesColumn,
+                if (canManage) "Meals by member" else "Your meals",
+                Modifier.padding(horizontal = 16.dp),
+                subtitle = "Tap ${if (canManage) "a member" else "the row"} to see the calendar",
+                bottom = 4.dp,
+            )
             when {
-                !ready -> Loading("Loading…")
-                rows.isEmpty() -> Text(
-                    "No members to show yet.",
-                    style = ts(13f, 400, C.muted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
-                )
+                !ready -> Loading("Loading meals…")
+                rows.isEmpty() -> EmptyState(Lucide.Users, "No members yet", "Meal records will appear here once members join.")
                 else -> {
-                    Row(
-                        Modifier.fillMaxWidth().clip(ControlShape).background(C.soft).padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text("#", style = ts(12f, 600, C.secondary), modifier = Modifier.width(24.dp))
-                        Text("Member", style = ts(12f, 600, C.secondary), modifier = Modifier.weight(1f))
-                        Text("Total Meals", style = ts(12f, 600, C.secondary), textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
-                    }
-                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        shownRows.forEach { row ->
-                            val percent = share(row)
-                            val top = row.rank == 1 && row.total > 0
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .clip(ControlShape)
-                                    .background(if (top) C.brandSoft else Color.Transparent)
-                                    .clickable { calendar = row.userId to row.name }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(row.rank.toString(), style = ts(14f, 500, C.secondary), modifier = Modifier.width(24.dp))
-                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Avatar(initialsOfName(row.name), MEAL_AVATARS[(row.rank - 1) % MEAL_AVATARS.size])
-                                    Text(
-                                        buildAnnotatedString {
-                                            append(row.name)
-                                            withStyle(SpanStyle(color = C.muted, fontSize = ts(12f).fontSize, fontWeight = FontWeight.Normal)) {
-                                                if (row.userId == user?.userId) append(" (you)")
-                                                if (row.former) append(" (former member)")
-                                            }
-                                        },
-                                        style = ts(14f, 500),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                    shownRows.forEachIndexed { index, row ->
+                        if (index > 0) RowDivider(70.dp)
+                        val percent = share(row)
+                        ListRow(
+                            row.name,
+                            subtitle = buildList {
+                                if (row.former) add("Former member")
+                                if (percent != null) add("$percent% of meals")
+                            }.joinToString(" · ").ifEmpty { null },
+                            leading = { Avatar(initialsOfName(row.name), MEAL_AVATARS[(row.rank - 1) % MEAL_AVATARS.size]) },
+                            titleContent = {
+                                Text(
+                                    buildAnnotatedString {
+                                        append(row.name)
+                                        if (row.userId == user?.userId) withStyle(SpanStyle(color = C.muted, fontWeight = FontWeight.Normal)) { append(" (you)") }
+                                    },
+                                    style = ts(15f, 600),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailing = {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(row.total.toString(), style = ts(18f, 700, if (row.rank == 1 && row.total > 0) C.brandDark else C.ink))
+                                    Text(if (row.total == 1) "meal" else "meals", style = ts(12f, 400, C.muted))
                                 }
-                                Text(row.total.toString(), style = ts(15f, 700), textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
-                                Text(percent?.let { "$it%" } ?: "—", style = ts(13f, 600, C.secondary), textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
-                                LIcon(Lucide.ChevronRight, 18.dp, C.muted)
-                            }
-                        }
+                            },
+                            onClick = { calendar = row.userId to row.name },
+                        )
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
-                        Row(
-                            Modifier
-                                .clip(ControlShape)
-                                .clickable {
-                                    if (rows.size > VISIBLE_ROWS) showAll = !showAll
-                                    else app.replace(Route.MessPage(mess.messId, Section.Members))
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                if (rows.size > VISIBLE_ROWS && showAll) "Show fewer" else "View all members",
-                                style = ts(13f, 600, C.brandDark),
+                    if (rows.size > VISIBLE_ROWS) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                            TextAction(
+                                if (showAll) "Show fewer" else "Show all ${rows.size}",
+                                { showAll = !showAll },
+                                icon = if (showAll) null else Lucide.ChevronDown,
                             )
-                            LIcon(Lucide.ArrowRight, 16.dp, C.brandDark)
                         }
                     }
                 }
             }
         }
 
-        MessCard {
-            CardTitle(Lucide.Zap, "Quick Actions")
-            if (canManage) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MessButton(
-                        "Add / Update Meals", { notice = ""; dialog = MealDialogState.Single() },
-                        Modifier.fillMaxWidth(), kind = ButtonKind.BrandDark, icon = Lucide.CirclePlus,
-                        height = 52.dp, fontSize = 15f,
-                    )
-                    MessButton(
-                        "Bulk Update (Multiple Days)", { notice = ""; dialog = MealDialogState.Bulk },
-                        Modifier.fillMaxWidth(), kind = ButtonKind.Secondary, icon = Lucide.Upload,
-                        height = 44.dp, fontSize = 13f,
-                    )
-                }
-            } else {
-                Text(
-                    "Only admins and meal managers can add or change meals. You can see your own meal records here.",
-                    style = ts(13f, 400, C.secondary, lineHeight = 1.5f),
+        if (!canManage) {
+            Text(
+                "Only admins and meal managers can add or change meals. You can see your own meal records here.",
+                style = ts(13f, 400, C.muted, lineHeight = 1.5f),
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        } else if (loaded) {
+            MessCard(padding = PaddingValues(top = 16.dp, bottom = 4.dp)) {
+                CardTitle(Lucide.PieChart, "Insights", Modifier.padding(horizontal = 16.dp), bottom = 4.dp)
+                ListRow(
+                    "Highest meals", subtitle = highest?.let { "${it.name} · ${it.total}" } ?: "—",
+                    leading = { ToneIcon(Lucide.TrendingUp, Tone.Green) },
                 )
-            }
-        }
-
-        MessCard {
-            CardTitle(Lucide.PieChart, "Meal Insights", bottom = if (canManage) 16.dp else 0.dp)
-            if (canManage) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Insight(Lucide.ArrowUp, C.brandDark, C.brandSoft, "Highest Meals", highest?.let { "${it.name} (${it.total})" } ?: "—")
-                    Insight(
-                        Lucide.ArrowDown, C.danger, C.dangerSoft, "Lowest Meals",
-                        if (highest != null && lowest != null) "${lowest.name} (${lowest.total})" else "—",
-                    )
-                    Insight(Lucide.Activity, C.purple, C.purpleSoft, "Meal Variance", if (highest != null) "$variance meals" else "—")
-                }
+                RowDivider(70.dp)
+                ListRow(
+                    "Lowest meals",
+                    subtitle = if (highest != null && lowest != null) "${lowest.name} · ${lowest.total}" else "—",
+                    leading = { ToneIcon(Lucide.TrendingDown, Tone.Red) },
+                )
+                RowDivider(70.dp)
+                ListRow(
+                    "Difference", subtitle = if (highest != null) "$variance ${if (variance == 1) "meal" else "meals"} between highest and lowest" else "—",
+                    leading = { ToneIcon(Lucide.Activity, Tone.Purple) },
+                )
             }
         }
     }
 
     calendar?.let { (userId, name) ->
-        MealCalendarDialog(name, userId, records, month, canManage, onPickDay = { day ->
-            notice = ""
-            dialog = MealDialogState.Single(userId, day)
+        MealCalendarSheet(name, userId, records, month, canManage, onPickDay = { day ->
+            calendar = null
+            form = MealForm(userId, day)
         }) { calendar = null }
     }
-    dialog?.let { state ->
-        MealDialog(app, mess.messId, state, members, records, user?.userId, onClose = { dialog = null }, onSaved = ::reload)
+    form?.let { state ->
+        MealFormSheet(app, mess.messId, state, members, records, user?.userId, onClose = { form = null }, onSaved = ::reload)
     }
 }
 
-@Composable
-private fun Insight(icon: Lucide, fg: Color, bg: Color, label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth().clip(ControlShape).background(bg).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        LIcon(icon, 20.dp, fg)
-        Column {
-            Text(label, style = ts(12f, 400, C.secondary))
-            Text(value, style = ts(15f, 700))
-        }
-    }
-}
+private val WEEKDAYS = listOf("S", "M", "T", "W", "T", "F", "S")
 
-private val WEEKDAYS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MealCalendarDialog(
+private fun MealCalendarSheet(
     name: String,
     userId: Int,
     records: List<MealRecord>,
@@ -419,99 +356,88 @@ private fun MealCalendarDialog(
     val first = Calendar.getInstance().apply { time = dateOfKey(cursor) }
     val lead = first.get(Calendar.DAY_OF_WEEK) - 1
     val days = daysInMonth(cursor)
-    val cells = mutableListOf<Pair<String, Boolean>>()
-    val firstKey = "$cursor-01"
-    for (index in lead downTo 1) cells.add(shiftDay(firstKey, -index) to true)
-    for (day in 1..days) cells.add(shiftDay(firstKey, day - 1) to false)
-    var extra = 0
-    while (cells.size % 7 != 0) cells.add(shiftDay(firstKey, days + extra++) to true)
+    val cells = mutableListOf<String?>()
+    repeat(lead) { cells.add(null) }
+    for (day in 1..days) cells.add(shiftDay("$cursor-01", day - 1))
+    while (cells.size % 7 != 0) cells.add(null)
 
-    MessDialog("Meal Calendar – $name", onClose, maxWidth = 480.dp) {
-        FlowRow(
-            Modifier.fillMaxWidth().padding(bottom = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(32.dp).clip(CircleShape).clickable { cursor = shiftMonth(cursor, -1) }, contentAlignment = Alignment.Center) {
-                    LIcon(Lucide.ChevronLeft, 20.dp, C.ink)
-                }
-                Text(monthShortLabel(cursor), style = ts(17f, 700), textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 104.dp))
-                Box(Modifier.size(32.dp).clip(CircleShape).clickable { cursor = shiftMonth(cursor, 1) }, contentAlignment = Alignment.Center) {
-                    LIcon(Lucide.ChevronRight, 20.dp, C.ink)
-                }
-            }
-            Text(
-                buildAnnotatedString {
-                    append("Total: ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$total ${if (total == 1) "meal" else "meals"}") }
-                },
-                style = ts(14f, 400, C.brandDark),
-                modifier = Modifier.clip(Pill).background(C.brandSoft).padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+    MessSheet(name, onClose, subtitle = if (canEdit) "Tap a day to add or change its meals." else "Meals recorded each day.") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIconButton(Lucide.ChevronLeft, "Previous month", { cursor = shiftMonth(cursor, -1) }, tint = C.secondary)
+            Text(monthLabel(cursor), style = ts(16f, 700), textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            AppIconButton(Lucide.ChevronRight, "Next month", { cursor = shiftMonth(cursor, 1) }, tint = C.secondary)
         }
-
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(ControlShape).background(C.soft).padding(vertical = 8.dp)) {
-            WEEKDAYS.forEach { Text(it, style = ts(12f, 600), textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
+        Text(
+            buildAnnotatedString {
+                append("Total ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$total ${if (total == 1) "meal" else "meals"}") }
+            },
+            style = ts(14f, 400, C.brandDark),
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 4.dp, bottom = 12.dp)
+                .clip(Pill)
+                .background(C.brandSoft)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            WEEKDAYS.forEach { Text(it, style = ts(12f, 600, C.secondary), textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             cells.chunked(7).forEach { week ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    week.forEach { (key, outside) ->
-                        val count = if (outside) null else counts[key]
-                        val (bg, fg) = when {
-                            outside -> Color(0xFFF5F7F6) to Color(0xFFB7C0BA)
-                            count == null -> C.soft to C.ink
-                            count <= 3 -> Color(0xFFFBDADA) to Color(0xFF8F1D1D)
-                            count == 4 -> Color(0xFFFDF0C4) to Color(0xFF8A6A12)
-                            else -> Color(0xFFD3EFDC) to C.brandDark
+                    week.forEach { key ->
+                        if (key == null) {
+                            Box(Modifier.weight(1f).aspectRatio(1f))
+                            return@forEach
+                        }
+                        val count = counts[key]
+                        val tone = when {
+                            count == null -> null
+                            count <= 3 -> Tone.Red
+                            count == 4 -> Tone.Amber
+                            else -> Tone.Green
                         }
                         val shape = RoundedCornerShape(10.dp)
+                        val day = key.takeLast(2).trimStart('0')
                         Column(
                             Modifier
                                 .weight(1f)
-                                .aspectRatio(1f / 0.9f)
+                                .aspectRatio(1f)
                                 .clip(shape)
-                                .background(bg)
-                                .border(2.dp, if (key == today) C.brandDark else Color.Transparent, shape)
-                                .clickable(enabled = canEdit && !outside) { onPickDay(key) },
+                                .background(tone?.bg ?: C.soft)
+                                .border(2.dp, if (key == today) C.brand else Color.Transparent, shape)
+                                .clickable(enabled = canEdit) { onPickDay(key) }
+                                .semantics { contentDescription = "${dateLabel(key)}: ${count ?: "no"} meals" },
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            val day = key.takeLast(2).trimStart('0')
-                            if (outside) {
-                                Text(day, style = ts(15f, 400, fg))
-                            } else {
-                                Text(day, style = ts(15f, 700, C.ink, lineHeight = 1.1f))
-                                Text(count?.toString() ?: "", style = ts(14f, 600, fg, lineHeight = 1.1f))
-                            }
+                            Text(day, style = ts(13f, 600, C.ink, lineHeight = 1.1f))
+                            Text(count?.toString() ?: "", style = ts(13f, 700, tone?.fg ?: C.muted, lineHeight = 1.1f))
                         }
                     }
                 }
             }
         }
-
-        FlowRow(
+        Row(
             Modifier.fillMaxWidth().padding(top = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
         ) {
-            listOf(Color(0xFFFBDADA) to "≤ 3 meals", Color(0xFFFDF0C4) to "4 meals", Color(0xFFD3EFDC) to "≥ 5 meals").forEach { (color, label) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(24.dp).clip(CircleShape).background(color))
-                    Text(label, style = ts(14f))
+            listOf(Tone.Red to "≤ 3", Tone.Amber to "4", Tone.Green to "≥ 5").forEach { (tone, label) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(14.dp).clip(CircleShape).background(tone.bg).border(1.dp, tone.fg.copy(alpha = 0.4f), CircleShape))
+                    Text("$label meals", style = ts(13f, 400, C.secondary))
                 }
             }
         }
-        if (canEdit) MutedText("Select a day to add or change its meals.", Modifier.fillMaxWidth().padding(top = 12.dp), TextAlign.Center)
     }
 }
 
 @Composable
-private fun MealDialog(
+private fun MealFormSheet(
     app: AppState,
     messId: String,
-    state: MealDialogState,
+    state: MealForm,
     members: List<Member>,
     records: List<MealRecord>,
     currentUserId: Int?,
@@ -519,18 +445,24 @@ private fun MealDialog(
     onSaved: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val bulk = state is MealDialogState.Bulk
-    val single = state as? MealDialogState.Single
+    val focus = LocalFocusManager.current
     val today = todayKey()
 
-    var memberId by remember(state) { mutableStateOf(single?.userId ?: members.firstOrNull()?.user?.userId ?: currentUserId) }
-    var date by remember(state) { mutableStateOf(single?.date ?: today) }
-    var endDate by remember(state) { mutableStateOf(today) }
-    var count by remember(state) { mutableStateOf("") }
-    var error by remember(state) { mutableStateOf("") }
-    var saving by remember(state) { mutableStateOf(false) }
+    var bulk by remember { mutableStateOf(false) }
+    var memberId by remember { mutableStateOf(state.userId ?: members.firstOrNull()?.user?.userId ?: currentUserId) }
+    var date by remember { mutableStateOf(state.date ?: today) }
+    var endDate by remember { mutableStateOf(state.date ?: today) }
+    val initial = records.firstOrNull { it.userId == memberId && it.dayKey == date }
+    var count by remember { mutableStateOf(initial?.mealCount?.toString() ?: "") }
+    var countError by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    val existing = records.firstOrNull { it.userId == memberId && it.dayKey == date }
+    val existing = if (bulk) null else records.firstOrNull { it.userId == memberId && it.dayKey == date }
+    LaunchedEffect(memberId, date) {
+        records.firstOrNull { it.userId == memberId && it.dayKey == date }?.let { count = it.mealCount.toString() }
+    }
 
     fun daysBetween(from: String, to: String): List<String> {
         val days = mutableListOf<String>()
@@ -546,9 +478,10 @@ private fun MealDialog(
         error = ""
         val value = count.trim().toIntOrNull()
         if (count.isBlank() || value == null || value < 0) {
-            error = "Enter the meal count as a whole number, 0 or more."
+            countError = "Enter a whole number, 0 or more."
             return
         }
+        countError = null
         val userId = memberId ?: return
         val days = if (bulk) daysBetween(date, endDate) else listOf(date)
         if (days.isEmpty()) {
@@ -559,6 +492,7 @@ private fun MealDialog(
             error = "Choose a range of at most $MAX_BULK_DAYS days."
             return
         }
+        focus.clearFocus()
         saving = true
         scope.launch {
             var saved = 0
@@ -581,67 +515,83 @@ private fun MealDialog(
         }
     }
 
-    MessDialog(if (bulk) "Bulk update meals" else "Add / update meals", onClose) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DialogLead(
-                if (bulk) "Set the same meal count for every day in a range. Existing days are updated."
-                else "Record the meals a member had on a day. An existing record is updated.",
-            )
-            FormLabel("Member")
-            FormSelect(
+    MessSheet(
+        if (existing != null) "Update meals" else "Add meals",
+        onClose,
+        subtitle = if (bulk) "Set the same meal count for every day in a range. Existing days are updated."
+        else "Record the meals a member had on a day.",
+        dismissible = !saving,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Segmented(listOf(false to "Single day", true to "Date range"), bulk, { bulk = it; error = "" })
+            MessSelect(
+                "Member",
                 memberId,
                 members.map { (it.user.userId as Int?) to personName(it.user) + if (it.user.userId == currentUserId) " (you)" else "" },
                 { memberId = it },
+                leadingIcon = Lucide.User,
             )
-            FormLabel(if (bulk) "From" else "Date")
-            DateField(date, { date = it })
             if (bulk) {
-                FormLabel("To")
-                DateField(endDate, { endDate = it }, minKey = date)
-            }
-            FormLabel(if (bulk) "Meals per day" else "Meal count")
-            FormInput(count, { count = it }, placeholder = "0", keyboardType = KeyboardType.Number)
-
-            if (!bulk && existing != null) {
-                Text(
-                    "This member already has ${existing.mealCount} ${if (existing.mealCount == 1) "meal" else "meals"} on this date. Saving replaces it.",
-                    style = ts(13f, 400, C.amber),
-                    modifier = Modifier.padding(top = 4.dp).fillMaxWidth().clip(ControlShape).background(C.amberSoft).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
-            if (error.isNotEmpty()) Alert(error)
-
-            DialogActions {
-                if (!bulk && existing != null) {
-                    MessButton(
-                        "Delete",
-                        {
-                            error = ""
-                            saving = true
-                            scope.launch {
-                                try {
-                                    app.api.deleteMeal(messId, existing.mealId)
-                                    onSaved("Meal record deleted.")
-                                } catch (err: Exception) {
-                                    error = err.messageOr("Unable to delete the meal record.")
-                                    saving = false
-                                }
-                            }
-                        },
-                        kind = ButtonKind.Danger,
-                        icon = Lucide.Trash2,
-                        enabled = !saving,
-                        horizontalPadding = 16.dp,
-                    )
-                    Box(Modifier.weight(1f))
+                TileRow {
+                    DateField("From", date, { date = it; if (endDate < it) endDate = it }, Modifier.weight(1f))
+                    DateField("To", endDate, { endDate = it }, Modifier.weight(1f), minKey = date)
                 }
-                MessButton("Cancel", onClose, kind = ButtonKind.Secondary, enabled = !saving, horizontalPadding = if (existing != null && !bulk) 14.dp else 24.dp)
-                MessButton(
-                    if (saving) "Saving…" else "Save meals", ::submit,
-                    icon = Lucide.Save, enabled = !saving,
-                    horizontalPadding = if (existing != null && !bulk) 14.dp else 24.dp,
-                )
+            } else {
+                DateField("Date", date, { date = it })
             }
+            MessTextField(
+                count, { value -> if (value.length <= 2 && value.all(Char::isDigit)) count = value; countError = null },
+                if (bulk) "Meals per day" else "Meal count",
+                placeholder = "0",
+                leadingIcon = Lucide.Utensils,
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+                onImeAction = ::submit,
+                error = countError,
+                supportingText = existing?.let {
+                    "Currently ${it.mealCount} ${if (it.mealCount == 1) "meal" else "meals"} on this day. Saving replaces it."
+                },
+            )
+            if (error.isNotEmpty()) Alert(error)
         }
+        SheetActions {
+            if (existing != null) {
+                MessButton("Delete", { confirmDelete = true }, Modifier.weight(1f), kind = ButtonKind.Secondary, icon = Lucide.Trash2, enabled = !saving)
+            } else {
+                MessButton("Cancel", onClose, Modifier.weight(1f), kind = ButtonKind.Secondary, enabled = !saving)
+            }
+            MessButton(
+                if (saving) "Saving…" else "Save", ::submit, Modifier.weight(1f),
+                kind = ButtonKind.BrandDark, icon = Lucide.Save, loading = saving,
+            )
+        }
+    }
+
+    if (confirmDelete && existing != null) {
+        var deleting by remember { mutableStateOf(false) }
+        var deleteError by remember { mutableStateOf("") }
+        val who = members.firstOrNull { it.user.userId == existing.userId }?.user?.let(::personName) ?: "this member"
+        ConfirmDialog(
+            "Delete meal record?",
+            "Delete ${existing.mealCount} ${if (existing.mealCount == 1) "meal" else "meals"} for $who on ${dateLabel(existing.dayKey)}?",
+            "Delete",
+            onConfirm = {
+                deleting = true
+                deleteError = ""
+                scope.launch {
+                    try {
+                        app.api.deleteMeal(messId, existing.mealId)
+                        confirmDelete = false
+                        onSaved("Meal record deleted.")
+                    } catch (err: Exception) {
+                        deleteError = err.messageOr("Unable to delete the meal record.")
+                        deleting = false
+                    }
+                }
+            },
+            onDismiss = { confirmDelete = false },
+            busy = deleting,
+            error = deleteError,
+        )
     }
 }
