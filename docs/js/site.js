@@ -1,8 +1,8 @@
 const GITHUB_URL = 'https://github.com/sayan21m/mess-wise';
 const APK_URL = 'https://github.com/sayan21m/mess-wise/raw/main/app/release/MessWise.apk';
 const SITE_URL = 'https://mess-wise.web.app';
-const APP_VERSION = '1.8';
-const APP_VERSION_CODE = 9;
+const APP_VERSION = '1.0';
+const APP_VERSION_CODE = 1;
 
 function openGitHub() {
     window.open(GITHUB_URL, '_blank', 'noopener,noreferrer');
@@ -102,7 +102,25 @@ function initSiteNav() {
     });
 }
 
+// Recent Lucide releases dropped brand icons, so draw the GitHub mark ourselves.
+const GITHUB_ICON_PATH = 'M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2.17c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z';
+
+function renderGithubIcons() {
+    document.querySelectorAll('i[data-lucide="github"]').forEach((el) => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'currentColor');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('class', el.getAttribute('class') || '');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', GITHUB_ICON_PATH);
+        svg.appendChild(path);
+        el.replaceWith(svg);
+    });
+}
+
 function initLucide() {
+    renderGithubIcons();
     if (typeof lucide !== 'undefined') lucide.createIcons();
 }
 

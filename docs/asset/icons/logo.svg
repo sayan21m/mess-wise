@@ -1,11 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-label="MessWise">
-  <path fill="#01696F" d="M16 0h48a16 16 0 0 1 16 16v48a16 16 0 0 1-16 16H16A16 16 0 0 1 0 64V16A16 16 0 0 1 16 0z"/>
-  <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round">
-    <path d="M28 20v18"/>
-    <path d="M34 20v18"/>
-    <path d="M28 30h6"/>
-    <path d="M31 38v22"/>
-    <path d="M46 20q10 0 10 10t-10 10"/>
-    <path d="M46 40v20"/>
+  <path fill="#16845B" d="M16 0h48a16 16 0 0 1 16 16v48a16 16 0 0 1-16 16H16A16 16 0 0 1 0 64V16A16 16 0 0 1 16 0z"/>
+  <!-- Lucide "utensils-crossed" (ISC), the same mark as the app launcher icon -->
+  <g transform="translate(22 22) scale(1.5)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m16 2-2.3 2.3a3 3 0 0 0 0 4.2l1.8 1.8a3 3 0 0 0 4.2 0L22 8"/>
+    <path d="M15 15 3.3 3.3a4.2 4.2 0 0 0 0 6l7.3 7.3c.7.7 2 .7 2.8 0L15 15Zm0 0 7 7"/>
+    <path d="m2.1 21.8 6.4-6.3"/>
+    <path d="m19 5-7 7"/>
   </g>
 </svg>

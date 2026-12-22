@@ -5,7 +5,7 @@
 [![Live site](https://img.shields.io/badge/website-mess--wise.web.app-16845b?style=flat-square)](https://mess-wise.web.app)
 [![Android](https://img.shields.io/badge/platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/sayan21m/mess-wise)
 
-**Live site:** [mess-wise.web.app](https://mess-wise.web.app) · **Download APK:** [MessWise.apk](https://github.com/sayan21m/mess-wise/raw/main/app/release/MessWise.apk)
+**Live site:** [mess-wise.web.app](https://mess-wise.web.app) · **Web app:** [mess-wise-full-stack.vercel.app](https://mess-wise-full-stack.vercel.app/) · **Download APK:** [MessWise.apk](https://github.com/sayan21m/mess-wise/raw/main/app/release/MessWise.apk)
 
 The app talks to the Express API in the web repository, [MessWise-FullStack](https://github.com/sayan21m/MessWise-FullStack). It no longer uses Firebase.
 
