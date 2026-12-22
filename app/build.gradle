@@ -1,10 +1,19 @@
 // Copyright (c) 2026 SR Tech. All rights reserved.
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.google.gms.google.services)
-    alias(libs.plugins.google.firebase.crashlytics)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
+}
+
+def localProps = new Properties()
+def localPropsFile = rootProject.file("local.properties")
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+
+def configValue = { String key, String fallback ->
+    def value = localProps.getProperty(key) ?: System.getenv(key) ?: fallback
+    return "\"${value.replace('"', '\\"')}\""
 }
 
 android {
@@ -15,14 +24,27 @@ android {
         applicationId "com.srtech.messwise"
         minSdk 24
         targetSdk 36
-        versionCode 9
-        versionName "1.8"
+        // First release of the Compose app. Raise versionCode for every APK you publish, and
+        // raise APP_LATEST_VERSION_CODE on the backend so installed apps offer the update.
+        versionCode 1
+        versionName "1.0"
+
+        // The Web client ID is public (it is also in the web app's bundle).
+        buildConfigField "String", "GOOGLE_WEB_CLIENT_ID",
+                configValue("GOOGLE_WEB_CLIENT_ID", "145015404513-9l27vvhc8vb0l46nqoligrk3ktgg03qa.apps.googleusercontent.com")
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            // Emulator default reaches the backend on the host machine. Override with API_BASE_URL.
+            buildConfigField "String", "API_BASE_URL", configValue("API_BASE_URL", "http://10.0.2.2:3000/api/v1")
+        }
         release {
+            // Release builds always talk to production unless API_BASE_URL_RELEASE says otherwise.
+            buildConfigField "String", "API_BASE_URL",
+                    configValue("API_BASE_URL_RELEASE", "https://messwise-backend.onrender.com/api/v1")
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -32,6 +54,9 @@ android {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
+    kotlinOptions {
+        jvmTarget = "11"
+    }
     buildFeatures {
         compose true
         buildConfig true
@@ -39,35 +64,27 @@ android {
 }
 
 dependencies {
-    implementation libs.activity.ktx
-    implementation libs.appcompat
-    implementation libs.material
-    implementation libs.activity
-    implementation libs.constraintlayout
-    implementation libs.firebase.auth
-    implementation libs.firebase.database
-    implementation libs.firebase.crashlytics
+    implementation libs.core.ktx
+    implementation libs.activity.compose
     implementation libs.security.crypto
-    implementation libs.navigation.fragment
-    implementation libs.navigation.ui
-    implementation libs.glide
-    annotationProcessor libs.glide.compiler
-    
-    implementation "androidx.work:work-runtime:2.9.1"
-    implementation 'com.github.PhilJay:MPAndroidChart:v3.1.0'
-
-    testImplementation libs.junit
-    androidTestImplementation libs.ext.junit
-    androidTestImplementation libs.espresso.core
+    implementation libs.okhttp
+    implementation libs.coroutines.android
+    implementation libs.credentials
+    implementation libs.credentials.play.services
+    implementation libs.googleid
 
     implementation platform(libs.compose.bom)
     implementation libs.ui
     implementation libs.ui.graphics
     implementation libs.ui.tooling.preview
+    implementation libs.foundation
     implementation libs.material3
-    implementation libs.activity.compose
     debugImplementation libs.ui.tooling
     debugImplementation libs.ui.test.manifest
+
+    testImplementation libs.junit
+    androidTestImplementation libs.ext.junit
+    androidTestImplementation libs.espresso.core
 }
 
 androidComponents {
